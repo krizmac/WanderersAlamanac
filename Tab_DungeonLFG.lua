@@ -2,17 +2,138 @@
 local addonName, ns = ...
 ns.DungeonListings = ns.DungeonListings or {}
 
-local WOTLK_DUNGEONS = {
-    "Utgarde Keep", "The Nexus", "Azjol-Nerub", "Ahn'kahet",
-    "Drak'Tharon Keep", "The Violet Hold", "Gundrak", "Halls of Stone",
-    "Halls of Lightning", "The Oculus", "Utgarde Pinnacle",
-    "The Culling of Stratholme", "Trial of the Champion",
-    "Forge of Souls", "Pit of Saron", "Halls of Reflection",
-    "Naxxramas", "Ulduar", "Trial of the Crusader", "Icecrown Citadel",
-    "Ragefire Chasm", "The Deadmines", "Wailing Caverns", "Shadowfang Keep",
-    "The Stockade", "Gnomeregan", "Scarlet Monastery", "Zul'Farrak",
-    "Blackrock Depths", "Stratholme", "Hellfire Ramparts", "The Blood Furnace",
+local DUNGEON_GROUPS = {
+    {
+        header = "-- Classic Dungeons (Lv 15-60) --",
+        items = {
+            "Ragefire Chasm",
+            "Wailing Caverns",
+            "The Deadmines",
+            "Shadowfang Keep",
+            "Blackfathom Deeps",
+            "The Stockade",
+            "Gnomeregan",
+            "Razorfen Kraul",
+            "Scarlet Monastery: Graveyard",
+            "Scarlet Monastery: Library",
+            "Scarlet Monastery: Armory",
+            "Scarlet Monastery: Cathedral",
+            "Razorfen Downs",
+            "Uldaman",
+            "Zul'Farrak",
+            "Maraudon",
+            "Sunken Temple",
+            "Blackrock Depths",
+            "Dire Maul: East",
+            "Lower Blackrock Spire",
+            "Dire Maul: West",
+            "Dire Maul: North",
+            "Upper Blackrock Spire",
+            "Scholomance",
+            "Stratholme",
+        },
+    },
+    {
+        header = "-- Burning Crusade Dungeons (Lv 60-70) --",
+        items = {
+            "Hellfire Ramparts",
+            "The Blood Furnace",
+            "The Slave Pens",
+            "The Underbog",
+            "Mana-Tombs",
+            "Auchenai Crypts",
+            "Old Hillsbrad Foothills",
+            "Sethekk Halls",
+            "The Steamvault",
+            "The Shattered Halls",
+            "Shadow Labyrinth",
+            "The Black Morass",
+            "The Mechanar",
+            "The Botanica",
+            "The Arcatraz",
+            "Magisters' Terrace",
+        },
+    },
+    {
+        header = "-- Wrath Dungeons (Lv 70-80) --",
+        items = {
+            "Utgarde Keep",
+            "The Nexus",
+            "Azjol-Nerub",
+            "Ahn'kahet: The Old Kingdom",
+            "Drak'Tharon Keep",
+            "The Violet Hold",
+            "Gundrak",
+            "Halls of Stone",
+            "Halls of Lightning",
+            "The Oculus",
+            "Utgarde Pinnacle",
+            "The Culling of Stratholme",
+            "Trial of the Champion",
+            "The Forge of Souls",
+            "Pit of Saron",
+            "Halls of Reflection",
+        },
+    },
+    {
+        header = "-- Wrath of the Lich King Raids (Lv 80) --",
+        items = {
+            "Vault of Archavon",
+            "Naxxramas",
+            "The Obsidian Sanctum",
+            "The Eye of Eternity",
+            "Ulduar",
+            "Trial of the Crusader",
+            "Onyxia's Lair",
+            "Icecrown Citadel",
+            "The Ruby Sanctum",
+        },
+    },
+    {
+        header = "-- Classic Raids (Lv 60) --",
+        items = {
+            "Zul'Gurub",
+            "Ruins of Ahn'Qiraj",
+            "Molten Core",
+            "Blackwing Lair",
+            "Temple of Ahn'Qiraj",
+        },
+    },
+    {
+        header = "-- Burning Crusade Raids (Lv 70) --",
+        items = {
+            "Karazhan",
+            "Zul'Aman",
+            "Gruul's Lair",
+            "Magtheridon's Lair",
+            "Serpentshrine Cavern",
+            "The Eye (Tempest Keep)",
+            "Hyjal Summit",
+            "Black Temple",
+            "Sunwell Plateau",
+        },
+    },
 }
+
+local function BuildDungeonMenuItems()
+    local out = {}
+    for _, grp in ipairs(DUNGEON_GROUPS) do
+        table.insert(out, { header = true, label = grp.header })
+        for _, name in ipairs(grp.items) do
+            local info = ns.DUNGEON_HC_LEVELS and ns.DUNGEON_HC_LEVELS[name]
+            local lbl = name
+            if info then
+                if info.minSafe == info.maxSafe then
+                    lbl = string.format("%s  (Lv %d)", name, info.minSafe)
+                else
+                    lbl = string.format("%s  (Lv %d-%d)", name, info.minSafe, info.maxSafe)
+                end
+            end
+            table.insert(out, { label = lbl, value = name, display = name })
+        end
+    end
+    return out
+end
 
 function ns.BuildDungeonTab(leftPage, rightPage)
     local headingL = ns.CreateInkHeading(leftPage, "Dungeons")
@@ -31,7 +152,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     subL:SetJustifyH("LEFT")
     subL:SetText("Inscribed calls travel silently as addon messages to your guild and group. Nothing is posted to chat and it works at any level.")
 
-    local selectedDungeon = WOTLK_DUNGEONS[15]
+    local selectedDungeon = "Pit of Saron"
     local selectedDiff = "Heroic"
     local selectedType = "LFM"
     local typeFilter = "All"
@@ -43,23 +164,43 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     dLbl:SetPoint("TOPLEFT", subL, "BOTTOMLEFT", 0, -12)
     dLbl:SetText("INSTANCE OR RAID")
 
-    local dungeonDrop = ns.CreateBookDropdown(leftPage, 402, 24, selectedDungeon, WOTLK_DUNGEONS, function(val)
+    local hcBracketTxt = ns.CreateInkText(leftPage, "GameFontDisableSmall")
+    hcBracketTxt:SetWidth(402)
+    hcBracketTxt:SetJustifyH("LEFT")
+
+    local function UpdateHCBracket()
+        if not ns.EvaluateDungeonSafety then return end
+        local myLvl = UnitLevel("player") or 0
+        local _, statusLbl, colHex, minS, maxS = ns.EvaluateDungeonSafety(selectedDungeon, myLvl, selectedDiff)
+        if minS then
+            local rangeStr = (minS == maxS) and ("Lv " .. minS) or string.format("Lv %d-%d", minS, maxS)
+            hcBracketTxt:SetText(string.format("HC Safe Bracket: %s  ·  Your Lv %d: |c%s%s|r", rangeStr, myLvl, colHex, statusLbl))
+        else
+            hcBracketTxt:SetText("HC Safe Bracket: --")
+        end
+    end
+
+    local dungeonDrop = ns.CreateBookDropdown(leftPage, 402, 24, selectedDungeon, BuildDungeonMenuItems, function(val)
         selectedDungeon = val
+        UpdateHCBracket()
     end)
     dungeonDrop:SetPoint("TOPLEFT", dLbl, "BOTTOMLEFT", 0, -4)
+    hcBracketTxt:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 2, -4)
+    UpdateHCBracket()
 
     local diffLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
     diffLbl:SetTextColor(0.36, 0.27, 0.17)
-    diffLbl:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 0, -10)
+    diffLbl:SetPoint("TOPLEFT", hcBracketTxt, "BOTTOMLEFT", -2, -6)
     diffLbl:SetText("DIFFICULTY")
 
     local typeLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
     typeLbl:SetTextColor(0.36, 0.27, 0.17)
-    typeLbl:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 206, -10)
+    typeLbl:SetPoint("TOPLEFT", hcBracketTxt, "BOTTOMLEFT", 204, -6)
     typeLbl:SetText("NOTICE TYPE")
 
     local diffDrop = ns.CreateBookDropdown(leftPage, 194, 24, selectedDiff, { "Normal", "Heroic", "10-Man", "25-Man" }, function(val)
         selectedDiff = val
+        UpdateHCBracket()
     end)
     diffDrop:SetPoint("TOPLEFT", diffLbl, "BOTTOMLEFT", 0, -4)
 
@@ -116,6 +257,11 @@ function ns.BuildDungeonTab(leftPage, rightPage)
 
     local guildBtn = ns.CreateBookButton(leftPage, 98, 26, "Post /Guild", "soft")
     guildBtn:SetPoint("LEFT", syncBtn, "RIGHT", 6, 0)
+
+    local readinessCard = ns.CreatePrePullReadinessCard and ns.CreatePrePullReadinessCard(leftPage, 402) or nil
+    if readinessCard then
+        readinessCard:SetPoint("TOPLEFT", postBtn, "BOTTOMLEFT", 0, -12)
+    end
 
     -- Right Page: Active Calls + Search + Type/Role Filters
     local headingR = ns.CreateInkHeading(rightPage, "Active Calls")
@@ -227,7 +373,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         freshAnchor = p
     end
 
-    local scroll, content = ns.CreateScrollList(rightPage, 404, 355)
+    local scroll, content = ns.CreateScrollList(rightPage, 404, 408)
     scroll:SetPoint("TOPLEFT", myRoleBtn, "BOTTOMLEFT", 0, -6)
 
     local emptyTxt = ns.CreateInkText(rightPage, "GameFontHighlightSmall")
@@ -241,11 +387,13 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             if roles[r] then table.insert(activeRoles, r) end
         end
         local _, engClass = UnitClass("player")
+        local _, engRace = UnitRace("player")
         local now = time()
         return {
             author = UnitName("player") or "Player",
             authorClass = engClass or "WARRIOR",
-            authorLevel = UnitLevel("player") or 80,
+            authorLevel = UnitLevel("player") or 0,
+            authorRace = engRace,
             dungeon = selectedDungeon,
             difficulty = selectedDiff,
             listingType = selectedType,
@@ -288,6 +436,8 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     end
 
     function leftPage:Refresh()
+        UpdateHCBracket()
+        if readinessCard and readinessCard.RefreshReadiness then readinessCard:RefreshReadiness() end
         if ns.GetSyncStatusText then subTag:SetText(ns.GetSyncStatusText()) end
         UpdateMyRoleLabel()
         for _, r in ipairs(rows) do r:Hide() end
@@ -319,9 +469,12 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     row:SetSize(374, 92)
                     ns.StyleParchmentCard(row, 0.96)
 
+                    row.med = ns.CreateRaceMedallion(row, 26)
+                    row.med:SetPoint("TOPLEFT", row, "TOPLEFT", 6, -6)
+
                     row.header = ns.CreateInkText(row, "GameFontNormalSmall")
-                    row.header:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -6)
-                    row.header:SetSize(286, 13)
+                    row.header:SetPoint("TOPLEFT", row, "TOPLEFT", 38, -6)
+                    row.header:SetSize(256, 13)
                     row.header:SetJustifyH("LEFT")
 
                     row.timeElapsed = ns.CreateInkText(row, "GameFontDisableSmall")
@@ -333,18 +486,18 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     row.meta = ns.CreateInkText(row, "GameFontDisableSmall")
                     row.meta:SetTextColor(0.36, 0.27, 0.17)
                     row.meta:SetPoint("TOPLEFT", row.header, "BOTTOMLEFT", 0, -2)
-                    row.meta:SetSize(358, 12)
+                    row.meta:SetSize(328, 12)
                     row.meta:SetJustifyH("LEFT")
 
                     row.roles = ns.CreateInkText(row, "GameFontHighlightSmall")
                     row.roles:SetPoint("TOPLEFT", row.meta, "BOTTOMLEFT", 0, -2)
-                    row.roles:SetSize(358, 12)
+                    row.roles:SetSize(328, 12)
                     row.roles:SetJustifyH("LEFT")
 
                     -- Sits cleanly above the dedicated bottom button row (y=-49..-64 vs buttons at y=-68..-86)
                     row.sub = ns.CreateInkText(row, "GameFontHighlightSmall")
                     row.sub:SetPoint("TOPLEFT", row.roles, "BOTTOMLEFT", 0, -2)
-                    row.sub:SetSize(358, 15)
+                    row.sub:SetSize(328, 15)
                     row.sub:SetJustifyH("LEFT")
                     row.sub:SetJustifyV("TOP")
 
@@ -366,15 +519,40 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     rows[shown] = row
                 end
                 row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
+                local authorRace = item.authorRace
+                if not authorRace and item.isOwn then
+                    authorRace = select(2, UnitRace("player"))
+                elseif not authorRace and ns.LookupProfile then
+                    local prof = ns.LookupProfile(item.author)
+                    if prof and prof.race then authorRace = prof.race end
+                end
+                row.med:SetRace(authorRace)
                 row.listedAt = item.listedAt or item.updatedAt or now
                 row.header:SetText(string.format("|cff214a27[%s]|r |cff2b1a0e%s (%s)|r",
                     item.listingType or "LFM", item.dungeon or "?", item.difficulty or "Normal"))
                 row.timeElapsed:SetText(ns.FormatTimeElapsed(row.listedAt))
-                row.meta:SetText(string.format("%s · Lv %d · %s",
+                local authorLvl = tonumber(item.authorLevel) or 0
+                if authorLvl <= 0 and ns.LookupProfile then
+                    local prof = ns.LookupProfile(item.author)
+                    if prof and tonumber(prof.level) and tonumber(prof.level) > 0 then
+                        authorLvl = tonumber(prof.level)
+                    end
+                end
+                local lvlStr = (ns.FormatPlayerLevel and ns.FormatPlayerLevel(authorLvl)) or (authorLvl > 0 and ("Lv " .. authorLvl) or "Lv ?")
+                local trustTag = (not item.isOwn and ns.GetPlayerTrustBadge) and ns.GetPlayerTrustBadge(item.author) or ""
+                local trustBit = (trustTag ~= "") and (" " .. trustTag) or ""
+                row.meta:SetText(string.format("%s%s · %s · %s",
                     ns.FormatInkClassName(item.author, item.authorClass),
-                    item.authorLevel or 80,
+                    trustBit,
+                    lvlStr,
                     item.source or "Addon"))
                 local roleText = "Needs " .. ns.FormatRoleIcons(item.rolesText)
+                if ns.EvaluateDungeonSafety then
+                    local st, stLbl, stCol = ns.EvaluateDungeonSafety(item.dungeon, UnitLevel("player"), item.difficulty)
+                    if st ~= "UNKNOWN" then
+                        roleText = roleText .. string.format(" · |c%s%s|r", stCol, stLbl)
+                    end
+                end
                 local askedCount = (ns.GetInterestCount and ns.GetInterestCount(item)) or 0
                 if item.isOwn and askedCount > 0 then
                     roleText = roleText .. " · " .. askedCount .. " asked"
@@ -400,7 +578,17 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                             byName[p.name] = p
                             local lbl = p.name
                             if p.role and p.role ~= "" then lbl = lbl .. " · " .. p.role end
-                            if p.level and p.level > 0 then lbl = lbl .. " · Lv " .. p.level end
+                            if p.level and p.level > 0 then
+                                lbl = lbl .. " · Lv " .. p.level
+                                if ns.EvaluateDungeonSafety then
+                                    local st, stLbl, stCol = ns.EvaluateDungeonSafety(item.dungeon, p.level, item.difficulty)
+                                    if st ~= "UNKNOWN" then
+                                        lbl = lbl .. string.format(" |c%s%s|r", stCol, stLbl)
+                                    end
+                                end
+                            end
+                            local tb = ns.GetPlayerTrustBadge and ns.GetPlayerTrustBadge(p.name) or ""
+                            if tb ~= "" then lbl = lbl .. " " .. tb end
                             table.insert(menu, { label = lbl, value = p.name })
                         end
                         ns.OpenBookMenu(row.asked, menu, function(name)
@@ -409,7 +597,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                             if ns.SendInviteAck then ns.SendInviteAck(item, name) end
                             if ns.RecordPlayerByName then
                                 ns.RecordPlayerByName(name, p and p.class or nil, p and p.level or nil,
-                                    item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"))
+                                    item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"), p and p.race or nil)
                             end
                             if ns.RemoveInterest then ns.RemoveInterest(item, name) end
                             leftPage:Refresh()
@@ -438,7 +626,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                         InviteUnit(item.author)
                         if ns.SendInviteAck then ns.SendInviteAck(item, item.author) end
                         if ns.RecordPlayerByName then
-                            ns.RecordPlayerByName(item.author, item.authorClass, item.authorLevel, item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"))
+                            ns.RecordPlayerByName(item.author, item.authorClass, item.authorLevel, item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"), item.authorRace)
                         end
                     end)
                 end
@@ -448,6 +636,6 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         end
         countR:SetText(string.format("%d entries", shown))
         if shown == 0 then emptyTxt:Show() else emptyTxt:Hide() end
-        content:SetHeight(math.max(355, math.abs(y) + 10))
+        content:SetHeight(math.max(408, math.abs(y) + 10))
     end
 end

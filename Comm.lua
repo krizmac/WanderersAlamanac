@@ -130,36 +130,40 @@ end
 -- ---------------------------------------------------------------------------
 
 local function BuildDungeonPayload(listing)
+    local _, myRace = UnitRace("player")
     return table.concat({
         "D",
         SanitizeField(listing.id, 36),
         SanitizeField(listing.author, 24),
         SanitizeField(listing.authorClass, 14),
-        tostring(listing.authorLevel or UnitLevel("player") or 80),
+        tostring(listing.authorLevel or UnitLevel("player") or 0),
         SanitizeField(listing.dungeon, 40),
         SanitizeField(listing.difficulty, 16),
         SanitizeField(listing.listingType, 8),
         SanitizeField(listing.rolesText, 24),
-        SanitizeField(listing.note, 48),
+        SanitizeField(listing.note, 40),
         tostring(listing.updatedAt or time()),
         tostring(listing.listedAt or listing.updatedAt or time()),
+        SanitizeField(listing.authorRace or myRace or "", 14),
     }, WIRE_DELIM)
 end
 
 local function BuildWorldPayload(listing)
+    local _, myRace = UnitRace("player")
     return table.concat({
         "W",
         SanitizeField(listing.id, 36),
         SanitizeField(listing.author, 24),
         SanitizeField(listing.authorClass, 14),
-        tostring(listing.authorLevel or UnitLevel("player") or 80),
+        tostring(listing.authorLevel or UnitLevel("player") or 0),
         SanitizeField(listing.questOrActivity, 38),
         SanitizeField(listing.zone, 26),
         SanitizeField(listing.groupSize, 16),
         SanitizeField(listing.rolesText, 18),
-        SanitizeField(listing.note, 40),
+        SanitizeField(listing.note, 34),
         tostring(listing.updatedAt or time()),
         tostring(listing.listedAt or listing.updatedAt or time()),
+        SanitizeField(listing.authorRace or myRace or "", 14),
     }, WIRE_DELIM)
 end
 
@@ -412,6 +416,7 @@ function ns.RequestJoin(listing)
     lastJoinNoticeAt[key] = now
 
     local _, engClass = UnitClass("player")
+    local _, engRace = UnitRace("player")
     local role = (ns.GetPlayerPrimaryRole and ns.GetPlayerPrimaryRole()) or "Any"
     local payload = table.concat({
         "J",
@@ -420,6 +425,7 @@ function ns.RequestJoin(listing)
         tostring(UnitLevel("player") or 1),
         SanitizeField(engClass, 14),
         SanitizeField(listing.dungeon or listing.questOrActivity, 40),
+        SanitizeField(engRace or "", 14),
     }, WIRE_DELIM)
 
     Whisper(listing.author, payload)
@@ -483,12 +489,58 @@ function ns.QueryPlayerProfile(name, direct)
 end
 
 -- ---------------------------------------------------------------------------
+-- Shared Guild Peer Ratings (R / RQ over silent GUILD / PARTY / RAID / WHISPER)
+-- ---------------------------------------------------------------------------
+local lastRatingBroadcastAt = {}
+local lastRatingQueryAt = {}
+
+function ns.BroadcastPlayerRating(targetName, standing, score, note)
+    local hc = ns.GetHCSettings and ns.GetHCSettings()
+    if hc and not hc.shareRatings then return false end
+    local shortTarget = (ns.ShortPlayerName and ns.ShortPlayerName(targetName)) or SanitizeField(targetName, 24)
+    if shortTarget == "" then return false end
+    local key = string.lower(shortTarget)
+    local now = GetTime()
+    if lastRatingBroadcastAt[key] and (now - lastRatingBroadcastAt[key]) < 5 then return false end
+    lastRatingBroadcastAt[key] = now
+
+    local payload = table.concat({
+        "R",
+        SanitizeField(shortTarget, 24),
+        SanitizeField(standing or "Ally", 12),
+        tostring(tonumber(score) or 0),
+        SanitizeField(note or "", 64),
+        tostring(time()),
+    }, WIRE_DELIM)
+    Broadcast(payload)
+    return true
+end
+
+function ns.QueryPeerRatings(targetName)
+    local shortTarget = (ns.ShortPlayerName and ns.ShortPlayerName(targetName)) or SanitizeField(targetName, 24)
+    if shortTarget == "" then return false end
+    local key = string.lower(shortTarget)
+    local now = GetTime()
+    if lastRatingQueryAt[key] and (now - lastRatingQueryAt[key]) < 60 then return false end
+    lastRatingQueryAt[key] = now
+
+    local payload = table.concat({
+        "RQ",
+        SanitizeField(shortTarget, 24),
+    }, WIRE_DELIM)
+    Broadcast(payload)
+    return true
+end
+
+-- ---------------------------------------------------------------------------
 -- Public broadcasts
 -- ---------------------------------------------------------------------------
 
 function ns.BroadcastDungeonListing(listing)
     local now = time()
+    local _, engRace = UnitRace("player")
     listing.author = listing.author or UnitName("player") or "Player"
+    listing.authorRace = listing.authorRace or engRace
     listing.id = listing.id or BuildListingId(listing.author)
     listing.listedAt = listing.listedAt or now
     listing.updatedAt = now
@@ -500,7 +552,9 @@ end
 
 function ns.BroadcastWorldListing(listing)
     local now = time()
+    local _, engRace = UnitRace("player")
     listing.author = listing.author or UnitName("player") or "Player"
+    listing.authorRace = listing.authorRace or engRace
     listing.id = listing.id or BuildListingId(listing.author)
     listing.listedAt = listing.listedAt or now
     listing.updatedAt = now
@@ -630,7 +684,7 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
     if not body or body == "" then return end
     local me = UnitName("player")
     local delim = string.find(body, WIRE_DELIM, 1, true) and WIRE_DELIM or "|"
-    local kind, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11 = strsplit(delim, body)
+    local kind, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12 = strsplit(delim, body)
     ns.RestoreInterests()
 
     if kind == "REQ" then
@@ -653,14 +707,46 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
         RemoveWorldByAuthorAndId(author or sender, id)
         ScheduleRefresh()
         return
+    elseif kind == "R" then
+        -- Envelope-authenticated guild/party peer rating: 1 vote per sender
+        local rater = ns.ShortPlayerName and ns.ShortPlayerName(sender) or sender
+        local myShort = ns.ShortPlayerName and ns.ShortPlayerName(me) or me
+        if not rater or rater == "" or string.lower(rater) == string.lower(myShort or "") then return end
+        local targetName, standing, score, note, ts = f1, f2, f3, f4, f5
+        if targetName and targetName ~= "" and ns.RecordPeerRating then
+            if ns.RecordPeerRating(targetName, rater, standing, tonumber(score) or 0, note or "", tonumber(ts) or time()) then
+                ScheduleRefresh()
+            end
+        end
+        return
+    elseif kind == "RQ" then
+        local hc = ns.GetHCSettings and ns.GetHCSettings()
+        if hc and not hc.shareRatings then return end
+        local targetName = f1
+        if not targetName or targetName == "" or not sender or sender == "" or sender == me then return end
+        local entry = ns.FindJournalEntry and ns.FindJournalEntry(targetName)
+        if entry and (entry.hasBeenRated or (entry.standing and entry.standing ~= "Ally") or (entry.score and entry.score ~= 0)) then
+            local latestNote = (entry.notes and entry.notes[1] and entry.notes[1].text) or ""
+            local reply = table.concat({
+                "R",
+                SanitizeField(entry.name or targetName, 24),
+                SanitizeField(entry.standing or "Ally", 12),
+                tostring(tonumber(entry.score) or 0),
+                SanitizeField(latestNote, 64),
+                tostring(time()),
+            }, WIRE_DELIM)
+            Whisper(sender, reply, 0.3 + math.random() * 0.8)
+        end
+        return
     elseif kind == "J" then
         -- Structured "I want in" ping.  Only the listing author acts on it, so a
         -- stray broadcast can never make the whole guild record an interest.
-        local key, role, lvl, cls, label = f1, f2, f3, f4, f5
+        local key, role, lvl, cls, label, engRace = f1, f2, f3, f4, f5, f6
         if not key or key == "" or sender == me then return end
         local listing = FindListingByKey(key)
         if not listing then return end
         if listing.author ~= me and not listing.isOwn then return end
+        local normRace = (ns.NormalizeRaceToken and ns.NormalizeRaceToken(engRace)) or nil
         local bucket = ns.Interests[key]
         if not bucket then
             bucket = {}
@@ -671,9 +757,17 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
             role = (role and role ~= "") and role or "Any",
             level = tonumber(lvl) or 0,
             class = (cls and cls ~= "") and cls or "WARRIOR",
+            race = normRace,
             label = label or "",
             at = time(),
         }
+        if ns.RememberProfile then
+            ns.RememberProfile(sender, {
+                race = normRace,
+                class = (cls and cls ~= "") and cls or nil,
+                level = tonumber(lvl) or 0,
+            }, "Almanac")
+        end
         local nowEpoch = time()
         local lastNotice = lastJoinNoticeAt["notice_" .. sender] or 0
         if (nowEpoch - lastNotice) >= JOIN_NOTICE_GAP then
@@ -683,10 +777,9 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
         end
         ns.SaveInterests()
         ScheduleRefresh()
-        -- Ask the asker's own client to fill in race (class/level usually
-        -- arrived in the J packet already) so the invite roster can show the
-        -- right medallion without any typing.
-        if ns.QueryPlayerProfile then ns.QueryPlayerProfile(sender, true) end
+        if not normRace and ns.QueryPlayerProfile then
+            ns.QueryPlayerProfile(sender, true)
+        end
         return
     elseif kind == "A" then
         -- Invite confirmation; only the named target should be told.
@@ -756,15 +849,29 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
     end
 
     if kind == "D" then
-        local id, author, cls, lvl, dungeon, diff, ltype, roles, note, ts, listedTs = f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11
+        local id, author, cls, lvl, dungeon, diff, ltype, roles, note, ts, listedTs, raceTok = f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
         if not dungeon or dungeon == "" then return end
+        local realAuthor = (author and author ~= "") and author or sender
+        local normRace = (ns.NormalizeRaceToken and ns.NormalizeRaceToken(raceTok)) or nil
+        if not normRace and ns.LookupProfile then
+            local prof = ns.LookupProfile(realAuthor)
+            if prof and prof.race then normRace = prof.race end
+        end
+        if ns.RememberProfile then
+            ns.RememberProfile(realAuthor, {
+                race = normRace,
+                class = (cls and cls ~= "") and cls or nil,
+                level = tonumber(lvl) or 0,
+            }, "Almanac")
+        end
         local updatedAt = tonumber(ts) or time()
         local listedAt = tonumber(listedTs) or updatedAt
         UpsertDungeon({
             id = id,
-            author = (author and author ~= "") and author or sender,
+            author = realAuthor,
             authorClass = (cls and cls ~= "") and cls or "WARRIOR",
-            authorLevel = tonumber(lvl) or 80,
+            authorLevel = tonumber(lvl) or 0,
+            authorRace = normRace,
             dungeon = dungeon,
             difficulty = (diff and diff ~= "") and diff or "Normal",
             listingType = (ltype and ltype ~= "") and ltype or "LFM",
@@ -778,15 +885,30 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
         })
         ScheduleRefresh()
     elseif kind == "W" then
-        local id, author, cls, lvl, quest, zone, size, roles, note, ts, listedTs = f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11
+        local id, author, cls, lvl, quest, zone, size, roles, note, ts, listedTs, raceTok = f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
         if not quest or quest == "" then return end
+        local realAuthor = (author and author ~= "") and author or sender
+        local normRace = (ns.NormalizeRaceToken and ns.NormalizeRaceToken(raceTok)) or nil
+        if not normRace and ns.LookupProfile then
+            local prof = ns.LookupProfile(realAuthor)
+            if prof and prof.race then normRace = prof.race end
+        end
+        if ns.RememberProfile then
+            ns.RememberProfile(realAuthor, {
+                race = normRace,
+                class = (cls and cls ~= "") and cls or nil,
+                level = tonumber(lvl) or 0,
+                zone = (zone and zone ~= "" and zone ~= "Azeroth") and zone or nil,
+            }, "Almanac")
+        end
         local updatedAt = tonumber(ts) or time()
         local listedAt = tonumber(listedTs) or updatedAt
         UpsertWorld({
             id = id,
-            author = (author and author ~= "") and author or sender,
+            author = realAuthor,
             authorClass = (cls and cls ~= "") and cls or "WARRIOR",
-            authorLevel = tonumber(lvl) or 80,
+            authorLevel = tonumber(lvl) or 0,
+            authorRace = normRace,
             questOrActivity = quest,
             zone = (zone and zone ~= "") and zone or "Azeroth",
             groupSize = (size and size ~= "") and size or "5-Man",
@@ -973,12 +1095,19 @@ commFrame:SetScript("OnEvent", function(self, event, ...)
         end
     end
 
+    local prof = ns.LookupProfile and ns.LookupProfile(sender) or nil
+    local authorLevel = (prof and tonumber(prof.level) and tonumber(prof.level) > 0) and tonumber(prof.level) or 0
+    local authorRace = prof and prof.race or nil
+    if (not authorRace or authorLevel <= 0) and ns.ResolvePlayerProfile then
+        ns.ResolvePlayerProfile(sender, false)
+    end
     local nowEpoch = time()
     if matchedDungeon then
         UpsertDungeon({
             author = sender,
             authorClass = engClass,
-            authorLevel = 80,
+            authorLevel = authorLevel,
+            authorRace = authorRace,
             dungeon = matchedDungeon:gsub("^%l", string.upper),
             difficulty = string.find(lower, "heroic", 1, true) and "Heroic" or "Normal",
             listingType = string.find(lower, "lfg", 1, true) and "LFG" or "LFM",
@@ -993,7 +1122,8 @@ commFrame:SetScript("OnEvent", function(self, event, ...)
         UpsertWorld({
             author = sender,
             authorClass = engClass,
-            authorLevel = 80,
+            authorLevel = authorLevel,
+            authorRace = authorRace,
             questOrActivity = "Open World / Quest",
             zone = GetRealZoneText() or "Northrend",
             groupSize = "5-Man",

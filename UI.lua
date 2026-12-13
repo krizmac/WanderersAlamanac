@@ -8,9 +8,9 @@ ns.ActiveTabIndex = 2
 
 local TEX_DIR = "Interface\\AddOns\\WanderersAlmanac\\Textures\\"
 
--- The book is designed at 1180x760.  0.75 keeps the two-page spread readable
--- while leaving the rest of the screen usable.
-local DEFAULT_UI_SCALE = 0.75
+-- The book is designed at 1040x774 (native spellbook proportions).
+-- 0.80 keeps the two-page spread crisp while leaving the rest of the screen usable.
+local DEFAULT_UI_SCALE = 0.80
 local MIN_UI_SCALE = 0.50
 local MAX_UI_SCALE = 1.00
 
@@ -31,12 +31,12 @@ function ns.SetUIScale(value)
     return scale
 end
 
--- Fixed clickable ribbon coordinates (in 1180x760 frame) strictly confined to each painted bottom-left ribbon
+-- Fixed clickable ribbon coordinates (in 1040x774 frame) strictly confined to each painted bottom-left ribbon
 local TAB_DEFS = {
-    { name = "Groups",   x = 138, y = -611, w = 61, h = 114, notch = 22 },
-    { name = "Dungeons", x = 243, y = -629, w = 59, h = 127, notch = 22 },
-    { name = "Players",  x = 350, y = -636, w = 61, h = 104, notch = 22 },
-    { name = "Journal",  x = 457, y = -630, w = 58, h = 122, notch = 22 },
+    { name = "Groups",   x = 123, y = -634, w = 55, h = 107, notch = 18 },
+    { name = "Dungeons", x = 214, y = -646, w = 55, h = 123, notch = 18 },
+    { name = "Players",  x = 309, y = -639, w = 54, h = 114, notch = 18 },
+    { name = "Journal",  x = 400, y = -652, w = 56, h = 113, notch = 26 },
 }
 
 local BUTTON_PALETTES = {
@@ -248,6 +248,13 @@ function ns.OpenBookMenu(anchorFrame, items, onSelect, menuWidth)
     if not m.scroll then
         m.scroll = CreateFrame("ScrollFrame", "WanderersAlmanacPopupScroll", m, "UIPanelScrollFrameTemplate")
         m.scroll:SetPoint("TOPLEFT", m, "TOPLEFT", 6, -6)
+        m.scroll:EnableMouseWheel(true)
+        m.scroll:SetScript("OnMouseWheel", function(self, delta)
+            local cur = self:GetVerticalScroll() or 0
+            local maxScroll = self:GetVerticalScrollRange() or 0
+            local nextVal = math.max(0, math.min(maxScroll, cur - (delta * 60)))
+            self:SetVerticalScroll(nextVal)
+        end)
         m.content = CreateFrame("Frame", nil, m.scroll)
         m.scroll:SetScrollChild(m.content)
     end
@@ -257,18 +264,21 @@ function ns.OpenBookMenu(anchorFrame, items, onSelect, menuWidth)
     m:SetSize(w, visibleH + 12)
     m.scroll:SetSize(w - (useScroll and 28 or 12), visibleH)
     m.content:SetSize(w - (useScroll and 30 or 12), #items * rowH)
+    m.scroll:SetVerticalScroll(0)
 
     local rowW = w - (useScroll and 32 or 12)
     y = 0
     for idx, entry in ipairs(items) do
+        local isHeader = type(entry) == "table" and entry.header == true
         local label = type(entry) == "table" and entry.label or tostring(entry)
         local value = type(entry) == "table" and (entry.value or entry.label) or entry
+        local display = type(entry) == "table" and (entry.display or entry.label) or label
         local r = m.rows[idx]
         if not r then
             r = CreateFrame("Button", nil, m.content)
-            local hl = r:CreateTexture(nil, "HIGHLIGHT")
-            hl:SetAllPoints(r)
-            hl:SetTexture(0.74, 0.58, 0.36, 0.28)
+            r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+            r.hl:SetAllPoints(r)
+            r.hl:SetTexture(0.74, 0.58, 0.36, 0.28)
             r.txt = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             r.txt:SetPoint("LEFT", r, "LEFT", 6, 0)
             r.txt:SetTextColor(0.20, 0.12, 0.06)
@@ -280,10 +290,20 @@ function ns.OpenBookMenu(anchorFrame, items, onSelect, menuWidth)
         r:SetPoint("TOPLEFT", m.content, "TOPLEFT", 0, y)
         r.txt:SetWidth(rowW - 10)
         r.txt:SetText(label)
-        r:SetScript("OnClick", function()
-            m:Hide()
-            if onSelect then onSelect(value, label) end
-        end)
+        if isHeader then
+            r:Disable()
+            r.hl:SetAlpha(0)
+            r.txt:SetTextColor(0.48, 0.14, 0.10)
+            r:SetScript("OnClick", nil)
+        else
+            r:Enable()
+            r.hl:SetAlpha(1)
+            r.txt:SetTextColor(0.20, 0.12, 0.06)
+            r:SetScript("OnClick", function()
+                m:Hide()
+                if onSelect then onSelect(value, display) end
+            end)
+        end
         r:Show()
         y = y - rowH
     end
@@ -320,19 +340,48 @@ function ns.CreateRaceMedallion(parent, size)
     local med = CreateFrame("Frame", nil, parent)
     med:SetSize(size, size)
 
+    med.unknownBg = med:CreateTexture(nil, "BACKGROUND")
+    med.unknownBg:SetAllPoints(med)
+    med.unknownBg:SetTexture("Interface\\AddOns\\WanderersAlmanac\\Textures\\CardParchment")
+    med.unknownBg:SetVertexColor(0.84, 0.74, 0.56, 0.90)
+    med.unknownBg:Hide()
+
+    med.unknownTxt = med:CreateFontString(nil, "OVERLAY", size >= 36 and "GameFontNormalLarge" or "GameFontNormalSmall")
+    med.unknownTxt:SetPoint("CENTER", med, "CENTER", 0, 0)
+    med.unknownTxt:SetTextColor(0.42, 0.30, 0.17)
+    med.unknownTxt:SetShadowColor(0, 0, 0, 0)
+    med.unknownTxt:SetText("?")
+    med.unknownTxt:Hide()
+
     med.icon = med:CreateTexture(nil, "ARTWORK")
     med.icon:SetAllPoints(med)
     med.icon:SetTexCoord(0, 1, 0, 1)
-    med.icon:SetTexture("Interface\\AddOns\\WanderersAlmanac\\Textures\\RaceHuman")
+    med.icon:Hide()
+
+    function med:SetUnknown()
+        self.icon:Hide()
+        self.unknownBg:Show()
+        self.unknownTxt:Show()
+    end
 
     function med:SetRace(engRace)
-        local tex = ns.GetRaceIconTexture and ns.GetRaceIconTexture(engRace)
-            or "Interface\\AddOns\\WanderersAlmanac\\Textures\\RaceHuman"
-        self.icon:SetTexture(tex)
+        local tex = ns.GetRaceIconTexture and ns.GetRaceIconTexture(engRace) or nil
+        if tex then
+            self.unknownBg:Hide()
+            self.unknownTxt:Hide()
+            self.icon:SetTexture(tex)
+            self.icon:SetTexCoord(0, 1, 0, 1)
+            self.icon:Show()
+        else
+            self:SetUnknown()
+        end
     end
+
     function med:SetClass()
-        self:SetRace("Human")
+        self:SetUnknown()
     end
+
+    med:SetUnknown()
     return med
 end
 ns.CreateClassMedallion = ns.CreateRaceMedallion
@@ -387,11 +436,71 @@ function ns.ToggleJournal()
     end
 end
 
+-- Reusable compact Hardcore Pre-Pull Readiness Card (Hearth, Potions, Escape CD, Durability)
+function ns.CreatePrePullReadinessCard(parent, width)
+    local card = CreateFrame("Frame", nil, parent)
+    card:SetSize(width or 402, 54)
+    ns.StyleParchmentCard(card, 0.96)
+    card:EnableMouse(true)
+
+    local hdr = ns.CreateInkText(card, "GameFontNormalSmall")
+    hdr:SetTextColor(0.45, 0.11, 0.09)
+    hdr:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -5)
+    hdr:SetText("PRE-PULL READINESS")
+
+    local statusSummary = ns.CreateInkText(card, "GameFontDisableSmall")
+    statusSummary:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -5)
+
+    local row1 = ns.CreateInkText(card, "GameFontHighlightSmall")
+    row1:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -4)
+    row1:SetWidth((width or 402) - 16)
+    row1:SetJustifyH("LEFT")
+
+    local row2 = ns.CreateInkText(card, "GameFontHighlightSmall")
+    row2:SetPoint("TOPLEFT", row1, "BOTTOMLEFT", 0, -2)
+    row2:SetWidth((width or 402) - 16)
+    row2:SetJustifyH("LEFT")
+
+    function card:RefreshReadiness()
+        if not ns.GetPrePullReadiness then return end
+        local r = ns.GetPrePullReadiness()
+        local hsTxt = r.hearthReady and "|cff214a27READY|r"
+            or string.format("|cff9a4e00CD %dm|r", math.max(1, math.ceil(r.hearthRemain / 60)))
+        local potTxt = (r.potionCount > 0)
+            and string.format("|cff214a27%d in bags|r", r.potionCount)
+            or "|cff991b1bNONE|r"
+        local escTxt = r.escapeReady and "|cff214a27READY|r"
+            or string.format("|cff9a4e00CD %ds|r", r.escapeRemain)
+        local durColor = (r.durabilityPct < 40) and "ff991b1b" or ((r.durabilityPct < 70) and "ff9a4e00" or "ff214a27")
+        local durTxt = string.format("|c%s%d%%|r", durColor, r.durabilityPct)
+
+        local allGood = r.hearthReady and (r.potionCount > 0) and r.escapeReady and (r.durabilityPct >= 50)
+        statusSummary:SetText(allGood and "|cff214a27ALL READY|r" or "|cff9a4e00CHECK GEAR|r")
+        row1:SetText(string.format("Hearthstone: %s   ·   Healing Potions: %s", hsTxt, potTxt))
+        row2:SetText(string.format("%s: %s   ·   Lowest Gear: %s", r.escapeName, escTxt, durTxt))
+    end
+
+    card:SetScript("OnEnter", function(self)
+        if not ns.GetPrePullReadiness then return end
+        local r = ns.GetPrePullReadiness()
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Hardcore Pre-Pull Checklist", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Hearthstone: " .. (r.hearthReady and "Ready" or (r.hearthRemain .. "s cooldown")), 1, 1, 1)
+        GameTooltip:AddLine("Healing Potions / Healthstones: " .. tostring(r.potionCount), 1, 1, 1)
+        GameTooltip:AddLine(r.escapeName .. ": " .. (r.escapeReady and "Ready" or (r.escapeRemain .. "s cooldown")), 1, 1, 1)
+        GameTooltip:AddLine("Lowest Equipped Durability: " .. tostring(r.durabilityPct) .. "%", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    card:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    return card
+end
+
 function ns.BuildMainFrame()
     if ns.MainFrame then return end
 
     local f = CreateFrame("Frame", "WanderersAlmanacMainFrame", UIParent)
-    f:SetSize(1180, 760)
+    f:SetSize(1040, 774)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
     -- Sit above normal UI the way the world map does, so the book is not
     -- sliced up by action bars and other frames while it is open.
@@ -406,6 +515,7 @@ function ns.BuildMainFrame()
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetScript("OnHide", function()
         if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+        if ns.SafetyPopover and ns.SafetyPopover:IsShown() then ns.SafetyPopover:Hide() end
     end)
     f:Hide()
     tinsert(UISpecialFrames, "WanderersAlmanacMainFrame")
@@ -434,7 +544,7 @@ function ns.BuildMainFrame()
     -- Gold-Trimmed Top-Right Close Button nestled on the brass corner
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(24, 24)
-    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
     closeBtn:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -449,6 +559,104 @@ function ns.BuildMainFrame()
     closeTxt:SetShadowColor(0, 0, 0, 0)
     closeTxt:SetText("X")
     closeBtn:SetScript("OnClick", function() ns.ToggleJournal() end)
+
+    -- Hardcore Safety Settings Popover Button (nestled next to closeBtn)
+    local safetyBtn = CreateFrame("Button", nil, f)
+    safetyBtn:SetSize(56, 22)
+    safetyBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+    safetyBtn:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    safetyBtn:SetBackdropColor(0.17, 0.09, 0.04, 0.96)
+    safetyBtn:SetBackdropBorderColor(0.74, 0.56, 0.26, 1)
+    local safetyTxt = safetyBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    safetyTxt:SetPoint("CENTER", safetyBtn, "CENTER", 0, 0)
+    safetyTxt:SetText("Safety")
+    safetyTxt:SetTextColor(0.97, 0.82, 0.45)
+
+    local safetyPop = CreateFrame("Frame", "WanderersAlmanacSafetyPopover", f)
+    safetyPop:SetSize(244, 168)
+    safetyPop:SetPoint("TOPRIGHT", safetyBtn, "BOTTOMRIGHT", 0, -4)
+    safetyPop:SetFrameStrata("DIALOG")
+    safetyPop:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 12, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    safetyPop:SetBackdropColor(0.95, 0.89, 0.76, 0.98)
+    safetyPop:SetBackdropBorderColor(0.54, 0.40, 0.23, 1)
+    safetyPop:EnableMouse(true)
+    safetyPop:Hide()
+    ns.SafetyPopover = safetyPop
+
+    local spTitle = ns.CreateInkText(safetyPop, "GameFontNormalSmall")
+    spTitle:SetTextColor(0.45, 0.11, 0.09)
+    spTitle:SetPoint("TOPLEFT", safetyPop, "TOPLEFT", 10, -8)
+    spTitle:SetText("HARDCORE SAFETY SETTINGS")
+
+    local spDefs = {
+        { key = "shareRatings", label = "Share Ratings with Guild", scope = "hc" },
+        { key = "eliteScanner", label = "Elite / Skull Patrol Scanner", scope = "hc" },
+        { key = "closeCallLog", label = "Auto-Log Close Calls (<=20% HP)", scope = "hc" },
+        { key = "alertSound",   label = "Scanner Alert Sound", scope = "hc" },
+        { key = "selfFound",    label = "Self-Found Character Mode", scope = "char" },
+    }
+    local spChecks = {}
+    for idx, def in ipairs(spDefs) do
+        local chk = CreateFrame("CheckButton", "WanderersAlmanacSafetyChk" .. idx, safetyPop, "UICheckButtonTemplate")
+        chk:SetSize(20, 20)
+        chk:SetPoint("TOPLEFT", safetyPop, "TOPLEFT", 8, -24 - (idx - 1) * 26)
+        local lbl = ns.CreateInkText(chk, "GameFontHighlightSmall")
+        lbl:SetPoint("LEFT", chk, "RIGHT", 4, 0)
+        lbl:SetText(def.label)
+        chk:SetScript("OnClick", function(self)
+            local checked = self:GetChecked() and true or false
+            if def.scope == "hc" and ns.GetHCSettings then
+                ns.GetHCSettings()[def.key] = checked
+            elseif def.scope == "char" and WanderersAlmanacCharDB then
+                WanderersAlmanacCharDB.hcStats = WanderersAlmanacCharDB.hcStats or {}
+                WanderersAlmanacCharDB.hcStats[def.key] = checked
+            end
+            if ns.RefreshActiveTab then ns.RefreshActiveTab() end
+        end)
+        spChecks[idx] = { chk = chk, def = def }
+    end
+
+    safetyPop:SetScript("OnShow", function()
+        local hc = ns.GetHCSettings and ns.GetHCSettings() or {}
+        local st = (WanderersAlmanacCharDB and WanderersAlmanacCharDB.hcStats) or {}
+        for _, pair in ipairs(spChecks) do
+            if pair.def.scope == "hc" then
+                pair.chk:SetChecked(hc[pair.def.key] and true or false)
+            else
+                pair.chk:SetChecked(st[pair.def.key] and true or false)
+            end
+        end
+    end)
+
+    safetyBtn:SetScript("OnClick", function()
+        if safetyPop:IsShown() then
+            safetyPop:Hide()
+        else
+            if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+            safetyPop:Show()
+        end
+    end)
+    safetyBtn:SetScript("OnEnter", function(self)
+        self:SetBackdropColor(0.28, 0.14, 0.06, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Hardcore Safety Settings", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Toggle Guild rating sync, Elite patrol scanner, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    safetyBtn:SetScript("OnLeave", function(self)
+        self:SetBackdropColor(0.17, 0.09, 0.04, 0.96)
+        GameTooltip:Hide()
+    end)
 
     -- 4 Fixed Interactive Hotspots strictly confined to each painted bottom-left ribbon
     for i, def in ipairs(TAB_DEFS) do
@@ -491,16 +699,16 @@ function ns.BuildMainFrame()
         end)
         ns.TabButtons[i] = tab
 
-        -- Inner parchment page regions inset cleanly inside the dark-brown double-line borders (406x507 each)
+        -- Inner parchment page regions inset cleanly inside the brown hairline page borders (408x562 each)
         local leftPage = CreateFrame("Frame", nil, f)
-        leftPage:SetPoint("TOPLEFT", f, "TOPLEFT", 142, -56)
-        leftPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 548, 197)
+        leftPage:SetPoint("TOPLEFT", f, "TOPLEFT", 78, -44)
+        leftPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 486, 168)
         leftPage:Hide()
         ns.LeftPages[i] = leftPage
 
         local rightPage = CreateFrame("Frame", nil, f)
-        rightPage:SetPoint("TOPLEFT", f, "TOPLEFT", 632, -56)
-        rightPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 1038, 197)
+        rightPage:SetPoint("TOPLEFT", f, "TOPLEFT", 554, -44)
+        rightPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 962, 168)
         rightPage:Hide()
         ns.RightPages[i] = rightPage
     end
