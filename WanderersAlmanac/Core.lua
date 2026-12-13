@@ -1,6 +1,6 @@
 -- Wanderer's Almanac Core.lua (World of Warcraft 3.3.5a / Interface 30300)
 local addonName, ns = ...
-ns.Version = "1.4.0"
+ns.Version = "1.5.0"
 ns.DungeonListings = ns.DungeonListings or {}
 ns.WorldListings = ns.WorldListings or {}
 
@@ -126,10 +126,24 @@ local RACE_ICON_TOKEN = {
     bloodelf = "BloodElf",
 }
 
+-- Accepts "Night Elf", "NightElf", "nightelf", "Scourge" or "Undead" and
+-- returns the token that matches Textures\\Race<token>.tga.  Returns nil when
+-- the race is genuinely unknown, so callers can show a "not yet known" state
+-- instead of pretending every stranger is a Human.
+function ns.NormalizeRaceToken(engRace)
+    local key = string.lower(string.gsub(tostring(engRace or ""), "[%s_%-]", ""))
+    return RACE_ICON_TOKEN[key]
+end
+
+function ns.RaceDisplayLabel(engRace)
+    local token = ns.NormalizeRaceToken(engRace)
+    if not token then return tostring(engRace or "") end
+    return ns.RaceDisplayNames[token] or token
+end
+
 -- Returns Wanderer's Almanac custom circular race medallion TGA texture
 function ns.GetRaceIconTexture(engRace)
-    local key = string.lower(string.gsub(engRace or "", "%s+", ""))
-    local token = RACE_ICON_TOKEN[key] or "Human"
+    local token = ns.NormalizeRaceToken(engRace) or "Human"
     return "Interface\\AddOns\\WanderersAlmanac\\Textures\\Race" .. token
 end
 
@@ -174,6 +188,189 @@ function ns.GetSafeZoneText()
     if z == "" and GetZoneText then z = GetZoneText() or "" end
     if z == "" then z = "Azeroth" end
     return z
+end
+
+-- ========== Player Profile Lookup (level / race / class) ==========
+-- The 3.3.5a client has no API to inspect an arbitrary name.  It can read a
+-- live unit (target / focus / party / raid), the guild roster (class + level,
+-- online or offline), or a cached prior sighting.  Race only ever comes from
+-- a live unit or from that player's own client (see the silent Q/P handshake
+-- in Comm.lua), because the stock API/private-server protocol never exposes
+-- race for an arbitrary name.  These helpers combine every source available
+-- and never overwrite a known value with a guess.
+ns.ProfileCache = ns.ProfileCache or {}
+ns.GuildRosterCache = ns.GuildRosterCache or {}
+ns.GuildRosterLoaded = false
+
+function ns.ShortPlayerName(name)
+    local s = strtrim(tostring(name or ""))
+    if s == "" then return "" end
+    return (string.match(s, "^[^%-]+")) or s
+end
+
+function ns.FormatPlayerLevel(level)
+    level = tonumber(level) or 0
+    if level <= 0 then return "?" end
+    return tostring(level)
+end
+
+function ns.FindJournalEntry(name)
+    local db = WanderersAlmanacDB and WanderersAlmanacDB.journal
+    if not db then return nil, nil end
+    if name and db[name] then return db[name], name end
+    local short = ns.ShortPlayerName(name)
+    if short == "" then return nil, nil end
+    local want = string.lower(short)
+    for key, entry in pairs(db) do
+        if string.lower(ns.ShortPlayerName(key)) == want then
+            return entry, key
+        end
+    end
+    return nil, nil
+end
+
+local function UnitProfile(unit)
+    if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return nil end
+    local name = UnitName(unit)
+    if not name or name == UNKNOWNOBJECT then return nil end
+    local _, englishClass = UnitClass(unit)
+    local _, englishRace = UnitRace(unit)
+    local profile = {
+        name = ns.ShortPlayerName(name),
+        class = englishClass,
+        race = englishRace,
+        level = UnitLevel(unit) or 0,
+        sex = UnitSex(unit) or 0,
+    }
+    if GetPlayerInfoByGUID then
+        local guid = UnitGUID(unit)
+        if guid then
+            local _, guidClass, _, guidRace, guidSex = GetPlayerInfoByGUID(guid)
+            profile.class = profile.class or guidClass
+            profile.race = profile.race or guidRace
+            if (not profile.sex or profile.sex <= 0) and guidSex then profile.sex = guidSex end
+        end
+    end
+    if not profile.race and not profile.class and (not profile.level or profile.level <= 0) then
+        return nil
+    end
+    return profile
+end
+ns.UnitProfile = UnitProfile
+
+-- Look in the live unit frames first; this is the only fully reliable source.
+function ns.FindLiveProfileByName(name)
+    local want = string.lower(ns.ShortPlayerName(name))
+    if want == "" then return nil end
+    local units = { "target", "focus", "mouseover" }
+    for i = 1, 4 do units[#units + 1] = "party" .. i end
+    for i = 1, 40 do units[#units + 1] = "raid" .. i end
+    for _, unit in ipairs(units) do
+        if UnitExists(unit) and UnitIsPlayer(unit) then
+            local n = UnitName(unit)
+            if n and string.lower(ns.ShortPlayerName(n)) == want then
+                return UnitProfile(unit)
+            end
+        end
+    end
+    return nil
+end
+
+function ns.RefreshGuildRosterCache()
+    ns.GuildRosterCache = {}
+    ns.GuildRosterLoaded = false
+    if not IsInGuild() or not GetNumGuildMembers or not GetGuildRosterInfo then return end
+    local total = GetNumGuildMembers() or 0
+    for i = 1, total do
+        local name, _, _, level, _, zone, _, _, online, _, classFile = GetGuildRosterInfo(i)
+        if name and name ~= "" then
+            local short = ns.ShortPlayerName(name)
+            ns.GuildRosterCache[string.lower(short)] = {
+                name = short,
+                class = classFile,
+                level = level,
+                zone = zone,
+                online = online,
+            }
+        end
+    end
+    ns.GuildRosterLoaded = (total > 0)
+    if ns.RefreshActiveTab then ns.RefreshActiveTab() end
+end
+
+function ns.RequestGuildRoster()
+    if ns.GuildRosterRequested then return false end
+    if not IsInGuild() or not GuildRoster then return false end
+    ns.GuildRosterRequested = true
+    GuildRoster()
+    return true
+end
+
+local function AbsorbProfile(merged, src)
+    if type(src) ~= "table" then return end
+    if src.race and src.race ~= "" then merged.race = src.race end
+    if src.class and src.class ~= "" then merged.class = src.class end
+    local lvl = tonumber(src.level)
+    if lvl and lvl > 0 then merged.level = lvl end
+    local sex = tonumber(src.sex)
+    if sex and sex > 0 then merged.sex = sex end
+    if src.zone and src.zone ~= "" then merged.zone = src.zone end
+    if src.online ~= nil then merged.online = src.online end
+end
+
+function ns.LookupProfile(name)
+    local short = ns.ShortPlayerName(name)
+    local key = string.lower(short)
+    if key == "" then return nil end
+
+    -- Lazily fetch the roster the first time a lookup actually needs it; this
+    -- keeps login quiet while still filling offline guildmates in on demand.
+    if not ns.GuildRosterLoaded and IsInGuild() then ns.RequestGuildRoster() end
+
+    local merged = { name = short }
+    AbsorbProfile(merged, ns.GuildRosterCache[key])
+    AbsorbProfile(merged, ns.FindJournalEntry(short))
+    AbsorbProfile(merged, ns.ProfileCache[key])
+    AbsorbProfile(merged, ns.FindLiveProfileByName(short))
+
+    if not (merged.race or merged.class or merged.level) then return nil end
+    return merged
+end
+
+-- Store whatever was learned and push it onto an existing journal entry.  A
+-- pending UI (e.g. the Players tab) is refreshed once per batch.
+function ns.RememberProfile(name, profile, source)
+    if not name or name == "" or type(profile) ~= "table" then return false end
+    local short = ns.ShortPlayerName(name)
+    local key = string.lower(short)
+    if key == "" then return false end
+
+    local stored = ns.ProfileCache[key] or {}
+    stored.name = stored.name or short
+    if profile.name then stored.name = profile.name end
+    if profile.race and profile.race ~= "" then stored.race = profile.race end
+    if profile.class and profile.class ~= "" then stored.class = profile.class end
+    if tonumber(profile.level) and tonumber(profile.level) > 0 then
+        stored.level = tonumber(profile.level)
+    end
+    if tonumber(profile.sex) and tonumber(profile.sex) > 0 then
+        stored.sex = tonumber(profile.sex)
+    end
+    if profile.zone and profile.zone ~= "" then stored.zone = profile.zone end
+    stored.updatedAt = time()
+    stored.source = source or profile.source or "Lookup"
+    ns.ProfileCache[key] = stored
+
+    local entry = ns.FindJournalEntry(short)
+    local changed = false
+    if entry then
+        if stored.race and entry.race ~= stored.race then entry.race = stored.race; changed = true end
+        if stored.class and entry.class ~= stored.class then entry.class = stored.class; changed = true end
+        if stored.level and (entry.level or 0) ~= stored.level then entry.level = stored.level; changed = true end
+        if stored.sex and entry.sex ~= stored.sex then entry.sex = stored.sex; changed = true end
+    end
+    if changed and ns.RefreshActiveTab then ns.RefreshActiveTab() end
+    return true
 end
 
 -- ========== LFG Listing Helpers ==========
@@ -371,11 +568,29 @@ function ns.RecordGroupedUnit(unit, customNote)
     local level = UnitLevel(unit) or 0
     local zone = ns.GetSafeZoneText()
 
+    if ns.RememberProfile then
+        ns.RememberProfile(fullName, {
+            name = ns.ShortPlayerName(fullName),
+            class = englishClass,
+            race = englishRace,
+            level = level,
+            sex = sex,
+        }, "Group")
+    end
     ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, englishRace, sex)
 end
 
 function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, englishRace, sex)
     if not fullName or fullName == "" or not WanderersAlmanacDB then return end
+    -- Fill any gap from the guild roster, a live unit, or a prior silent
+    -- handshake.  Never override a value the caller already knows.
+    local known = ns.LookupProfile and ns.LookupProfile(fullName) or nil
+    if known then
+        englishClass = englishClass or known.class
+        if not (tonumber(level) and tonumber(level) > 0) then level = known.level end
+        englishRace = englishRace or known.race
+        if not (tonumber(sex) and tonumber(sex) > 0) then sex = known.sex end
+    end
     local nowStr = date("%Y-%m-%d %H:%M")
     local db = WanderersAlmanacDB.journal
     local entry = db[fullName]
@@ -384,10 +599,10 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
     if not entry then
         entry = {
             name = fullName,
-            class = englishClass or "WARRIOR",
-            race = englishRace or "Human",
+            class = englishClass,
+            race = englishRace,
             sex = sex or 2,
-            level = (level and level > 0) and level or 80,
+            level = (level and level > 0) and level or 0,
             lastZone = useZone,
             lastGroupedAt = nowStr,
             timesGrouped = 1,
@@ -678,6 +893,8 @@ eventFrame:RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN")
 eventFrame:RegisterEvent("CHAT_MSG_LOOT")
 eventFrame:RegisterEvent("PARTY_MEMBERS_CHANGED")
 eventFrame:RegisterEvent("RAID_ROSTER_UPDATE")
+eventFrame:RegisterEvent("GUILD_ROSTER_UPDATE")
+eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
 eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 eventFrame:RegisterEvent("ACHIEVEMENT_EARNED")
 eventFrame:RegisterEvent("LFG_COMPLETION_REWARD")
@@ -748,6 +965,13 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         ns.ScanCurrentGroup()
         RecordActiveSubzone()
         if ns.RefreshActiveTab then ns.RefreshActiveTab() end
+    elseif event == "GUILD_ROSTER_UPDATE" then
+        ns.RefreshGuildRosterCache()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        if UnitExists("target") and UnitIsPlayer("target") and ns.UnitProfile and ns.RememberProfile then
+            local profile = ns.UnitProfile("target")
+            if profile then ns.RememberProfile(profile.name, profile, "Target") end
+        end
     elseif event == "PLAYER_LEVEL_UP" then
         if WanderersAlmanacDB and WanderersAlmanacDB.settings and WanderersAlmanacDB.settings.autoLogMilestones then
             local newLevel = arg1 or UnitLevel("player")

@@ -28,6 +28,7 @@ local JOIN_NOTICE_GAP = 30     -- seconds between join notices from one player
 local JOIN_REQUEST_COOLDOWN = 20 -- seconds before the same player may ask again
 local INTEREST_TTL = 2700      -- asks older than the listing window are dropped
 local INTEREST_MAX_PER_LISTING = 40 -- keep a bucket bounded in a huge guild
+local PROFILE_QUERY_COOLDOWN = 300 -- one race/class/level probe per name / 5 min
 
 local DUNGEON_KEYWORDS = {
     "utgarde", "nexus", "azjol", "ahn'kahet", "drak'tharon", "violet hold",
@@ -46,6 +47,7 @@ local lastCatchUpTo = {}
 local outboundQueue = {}
 local outboundReadyAt = 0
 local lastJoinNoticeAt = {}
+local lastProfileQueryAt = {}
 local sendErrorShown = false
 local refreshPending = false
 local refreshNotBefore = 0
@@ -438,6 +440,49 @@ function ns.SendInviteAck(listing, playerName)
 end
 
 -- ---------------------------------------------------------------------------
+-- Silent profile probe ("who is this player?").
+--
+-- Level/race/class of a name that is not your target/group member cannot be
+-- queried from the 3.3.5 client.  The one client that always knows is that
+-- player's own, so we ask over an invisible addon message.  Their Almanac
+-- replies with a tiny P packet; nothing appears in any chat frame.  Offline
+-- players simply do not answer, and the guild roster still supplies class +
+-- level, so the ledger fills in as much as the server allows.
+-- ---------------------------------------------------------------------------
+
+function ns.QueryPlayerProfile(name, direct)
+    local short = (ns.ShortPlayerName and ns.ShortPlayerName(name)) or SanitizeField(name, 24)
+    if not short or short == "" then return nil end
+
+    local known = ns.LookupProfile and ns.LookupProfile(short) or nil
+    if known and known.race then return known end
+
+    local now = GetTime()
+    local key = string.lower(short)
+    if lastProfileQueryAt[key] and (now - lastProfileQueryAt[key]) < PROFILE_QUERY_COOLDOWN then
+        return nil
+    end
+    lastProfileQueryAt[key] = now
+
+    local payload = table.concat({
+        "Q",
+        SanitizeField(short, 24),
+        SanitizeField(UnitName("player") or "Player", 24),
+    }, WIRE_DELIM)
+
+    -- A direct whisper reaches exactly one client.  Otherwise broadcast: we do
+    -- not know which guildmate behind that name owns the character.
+    if direct then
+        Whisper(short, payload)
+    else
+        Broadcast(payload)
+    end
+
+    if ns.RequestGuildRoster then ns.RequestGuildRoster() end
+    return nil
+end
+
+-- ---------------------------------------------------------------------------
 -- Public broadcasts
 -- ---------------------------------------------------------------------------
 
@@ -638,6 +683,10 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
         end
         ns.SaveInterests()
         ScheduleRefresh()
+        -- Ask the asker's own client to fill in race (class/level usually
+        -- arrived in the J packet already) so the invite roster can show the
+        -- right medallion without any typing.
+        if ns.QueryPlayerProfile then ns.QueryPlayerProfile(sender, true) end
         return
     elseif kind == "A" then
         -- Invite confirmation; only the named target should be told.
@@ -653,6 +702,44 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
             ns.Interests[key][sender] = nil
             ns.SaveInterests()
             ScheduleRefresh()
+        end
+        return
+    elseif kind == "Q" then
+        -- "What race/class/level is <name>?"  Only that player's own client
+        -- answers, so no one else's identity is ever guessed or spoofed.
+        local wanted, requester = f1, f2
+        if not wanted or wanted == "" or sender == me then return end
+        local short = (ns.ShortPlayerName and ns.ShortPlayerName(wanted)) or wanted
+        local myShort = (ns.ShortPlayerName and ns.ShortPlayerName(me)) or me
+        if string.lower(short) ~= string.lower(myShort) then return end
+
+        local _, engRace = UnitRace("player")
+        local _, engClass = UnitClass("player")
+        local replyTo = (requester and requester ~= "") and requester or sender
+        if not replyTo or replyTo == "" then return end
+        Whisper(replyTo, table.concat({
+            "P",
+            SanitizeField(UnitName("player") or short, 24),
+            SanitizeField(engRace or "", 14),
+            SanitizeField(engClass or "", 14),
+            tostring(UnitLevel("player") or 0),
+            tostring(UnitSex("player") or 0),
+        }, WIRE_DELIM))
+        return
+    elseif kind == "P" then
+        -- Self-reported profile reply.  Trust the envelope: only accept it
+        -- when the sender *is* the player whose profile is being described.
+        local pname, race, cls, lvl, sex = f1, f2, f3, f4, f5
+        if not pname or pname == "" then return end
+        local shortSender = (ns.ShortPlayerName and ns.ShortPlayerName(sender)) or sender
+        if string.lower(shortSender) ~= string.lower(pname) then return end
+        if ns.RememberProfile then
+            ns.RememberProfile(pname, {
+                race = race,
+                class = cls,
+                level = tonumber(lvl) or 0,
+                sex = tonumber(sex) or 0,
+            }, "Almanac")
         end
         return
     end

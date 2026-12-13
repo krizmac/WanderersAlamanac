@@ -207,6 +207,11 @@ local function GetPopupMenu()
     -- otherwise a scaled-down book would pop full-size menus underneath it.
     local m = CreateFrame("Frame", "WanderersAlmanacPopupMenu", ns.MainFrame or UIParent)
     m:SetFrameStrata("FULLSCREEN")
+    -- The book's own rows/buttons live at higher frame levels than a plain
+    -- child frame, so without a high level the menu would sit *under* the
+    -- page content and look washed out.  Keep it above everything in the book.
+    m:SetFrameLevel(500)
+    m:SetAlpha(1)
     m:SetClampedToScreen(true)
     m:EnableMouse(true)
     m:SetBackdrop({
@@ -217,8 +222,8 @@ local function GetPopupMenu()
         edgeSize = 10,
         insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    m:SetBackdropColor(1, 0.97, 0.90, 0.99)
-    m:SetBackdropBorderColor(0.49, 0.38, 0.24, 1)
+    m:SetBackdropColor(1, 0.98, 0.93, 1)
+    m:SetBackdropBorderColor(0.36, 0.26, 0.14, 1)
     m:Hide()
     m.rows = {}
     tinsert(UISpecialFrames, "WanderersAlmanacPopupMenu")
