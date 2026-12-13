@@ -81,7 +81,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     local charSub = ns.CreateInkText(leftPage, "GameFontDisableSmall")
     charSub:SetTextColor(0.42, 0.31, 0.21)
     charSub:SetPoint("TOPLEFT", headingL, "BOTTOMLEFT", 0, -2)
-    charSub:SetText(string.format("Level %d %s · Scrapbook & Journey Chronicle", UnitLevel("player") or 80, UnitName("player") or "Wayfarer"))
+    charSub:SetText(string.format("Level %d %s · Scrapbook & Journey Chronicle", UnitLevel("player") or 1, UnitName("player") or "Wayfarer"))
 
     local ruleL = ns.CreateInkRule(leftPage, 404)
     ruleL:SetPoint("TOPLEFT", charSub, "BOTTOMLEFT", 0, -5)
@@ -89,7 +89,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     -- Chronicle View (Default Left Page): Live Adventure Summary + Timeline + Dotted Zone-Time Ledger
     local chronicleBox = CreateFrame("Frame", nil, leftPage)
     chronicleBox:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -6)
-    chronicleBox:SetSize(404, 444)
+    chronicleBox:SetSize(404, 496)
 
     local summaryCard = CreateFrame("Frame", nil, chronicleBox)
     summaryCard:SetSize(402, 70)
@@ -108,7 +108,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     introTxt:SetJustifyV("TOP")
     introTxt:SetText("Your farming, questing, dungeon runs, and milestones are summarized here automatically.")
 
-    local mileScroll, mileContent = ns.CreateScrollList(chronicleBox, 404, 240)
+    local mileScroll, mileContent = ns.CreateScrollList(chronicleBox, 404, 292)
     mileScroll:SetPoint("TOPLEFT", summaryCard, "BOTTOMLEFT", 0, -8)
 
     local ledgerRule = ns.CreateInkRule(chronicleBox, 404)
@@ -136,7 +136,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     -- Composer View (Alternate Left Page when "+ Pin Highlight" is clicked)
     local composerBox = CreateFrame("Frame", nil, leftPage)
     composerBox:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -8)
-    composerBox:SetSize(404, 440)
+    composerBox:SetSize(404, 492)
     ns.StyleParchmentCard(composerBox, 0.96)
     composerBox:Hide()
 
@@ -449,7 +449,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
         end
     end)
 
-    local scroll, content = ns.CreateScrollList(rightPage, 404, 234)
+    local scroll, content = ns.CreateScrollList(rightPage, 404, 286)
     scroll:SetPoint("TOPLEFT", rightPage, "TOPLEFT", 0, fy - 24 - 168 - 8)
 
     toggleComposerBtn:SetScript("OnClick", function()
@@ -665,7 +665,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
             mr:Show()
             my = my - (mr:GetHeight() + 3)
         end
-        mileContent:SetHeight(math.max(240, math.abs(my) + 8))
+        mileContent:SetHeight(math.max(292, math.abs(my) + 8))
 
         -- Render Right-Page Taped Scrapbook Cards
         notesCountR:SetText(string.format("%d notes", #filteredList))
@@ -732,6 +732,6 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
             cy = cy - 86
         end
         UpdateZoneMap(activeItem)
-        content:SetHeight(math.max(234, math.abs(cy) + 10))
+        content:SetHeight(math.max(286, math.abs(cy) + 10))
     end
 end

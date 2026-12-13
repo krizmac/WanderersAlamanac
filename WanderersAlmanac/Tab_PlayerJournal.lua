@@ -9,31 +9,10 @@ local QUICK_NOTE_TAGS = {
     "Left mid-run",
 }
 
-local WOW_CLASSES = {
-    "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST",
-    "DEATHKNIGHT", "SHAMAN", "MAGE", "WARLOCK", "DRUID",
-}
-
-local WOW_RACES = {
-    { label = "Human",     value = "Human" },
-    { label = "Dwarf",     value = "Dwarf" },
-    { label = "Night Elf", value = "NightElf" },
-    { label = "Gnome",     value = "Gnome" },
-    { label = "Draenei",   value = "Draenei" },
-    { label = "Orc",       value = "Orc" },
-    { label = "Undead",    value = "Scourge" },
-    { label = "Tauren",    value = "Tauren" },
-    { label = "Troll",     value = "Troll" },
-    { label = "Blood Elf", value = "BloodElf" },
-}
-
 function ns.BuildJournalTab(leftPage, rightPage)
     local selectedPlayerKey = nil
     local standingFilter = "All"
     local sortMode = "Recent"
-    local manualFormOpen = false
-    local newPlayerClass = "SHAMAN"
-    local newPlayerRace = "Human"
 
     -- Right-Edge Square Parchment Index Tabs
     local indexBtns = {}
@@ -109,38 +88,24 @@ function ns.BuildJournalTab(leftPage, rightPage)
     local scanGroupBtn = ns.CreateBookButton(leftPage, 132, 20, "Scan Party/Raid", "parchment")
     scanGroupBtn:SetPoint("LEFT", addTargetBtn, "RIGHT", 4, 0)
 
-    -- Always-Visible Add Player to Notebook Box
+    -- Always-Visible Add Player Bar (Name + Add; level/race/class auto-queried)
     local manualForm = CreateFrame("Frame", nil, leftPage)
-    manualForm:SetSize(402, 60)
+    manualForm:SetSize(402, 34)
     manualForm:SetPoint("TOPLEFT", sortDrop, "BOTTOMLEFT", 0, -6)
     ns.StyleParchmentCard(manualForm, 0.98)
 
-    local newNameBox = ns.CreateBookInput(manualForm, 162, 22, "Type player name...")
+    local newNameBox = ns.CreateBookInput(manualForm, 318, 22, "Type player name to add & query...")
     newNameBox:SetPoint("TOPLEFT", manualForm, "TOPLEFT", 6, -6)
 
-    local newRaceDrop = ns.CreateBookDropdown(manualForm, 108, 22, "Human", WOW_RACES, function(val)
-        newPlayerRace = val
-    end)
-    newRaceDrop:SetPoint("LEFT", newNameBox, "RIGHT", 4, 0)
-
-    local newClassDrop = ns.CreateBookDropdown(manualForm, 112, 22, newPlayerClass, WOW_CLASSES, function(val)
-        newPlayerClass = val
-    end)
-    newClassDrop:SetPoint("LEFT", newRaceDrop, "RIGHT", 4, 0)
-
-    local newZoneBox = ns.CreateBookInput(manualForm, 304, 22, "Where you met (zone or dungeon)")
-    newZoneBox:SetPoint("TOPLEFT", newNameBox, "BOTTOMLEFT", 0, -6)
-    newZoneBox:SetText(ns.GetSafeZoneText())
-
-    local saveNewBtn = ns.CreateBookButton(manualForm, 80, 22, "+ Add", "crimson")
-    saveNewBtn:SetPoint("LEFT", newZoneBox, "RIGHT", 6, 0)
+    local saveNewBtn = ns.CreateBookButton(manualForm, 66, 22, "+ Add", "crimson")
+    saveNewBtn:SetPoint("LEFT", newNameBox, "RIGHT", 6, 0)
 
     local compLabel = ns.CreateInkText(leftPage, "GameFontDisableSmall")
     compLabel:SetTextColor(0.48, 0.37, 0.24)
     compLabel:SetPoint("TOPLEFT", manualForm, "BOTTOMLEFT", 0, -7)
     compLabel:SetText("RECENT COMPANIONS")
 
-    local playerScroll, playerContent = ns.CreateScrollList(leftPage, 404, 308)
+    local playerScroll, playerContent = ns.CreateScrollList(leftPage, 404, 386)
     playerScroll:SetPoint("TOPLEFT", compLabel, "BOTTOMLEFT", 0, -5)
 
     local function SubmitNewPlayer()
@@ -149,29 +114,29 @@ function ns.BuildJournalTab(leftPage, rightPage)
             newNameBox:SetFocus()
             return
         end
-        local z = strtrim(newZoneBox:GetText() or "")
-        if z == "" or z == "Azeroth" then z = ns.GetSafeZoneText() end
-        ns.RecordPlayerByName(n, newPlayerClass, 80, z, "Added manually in " .. z, newPlayerRace, 2)
+        local z = ns.GetSafeZoneText()
+        ns.RecordPlayerByName(n, nil, 0, z, "Added to Almanac in " .. z, nil, nil)
+        if ns.ResolvePlayerProfile then
+            ns.ResolvePlayerProfile(n, true)
+        end
         selectedPlayerKey = n
         newNameBox:SetText("")
         newNameBox:ClearFocus()
-        newZoneBox:ClearFocus()
         leftPage:Refresh()
     end
 
     saveNewBtn:SetScript("OnClick", SubmitNewPlayer)
     newNameBox:SetScript("OnEnterPressed", SubmitNewPlayer)
-    newZoneBox:SetScript("OnEnterPressed", SubmitNewPlayer)
 
     -- Right Page: Companion Dossier, Race Medallion, Rep +/- Score, Whisper, +1 Run, & Quick Stamps
     local medallion = ns.CreateRaceMedallion(rightPage, 42)
     medallion:SetPoint("TOPLEFT", rightPage, "TOPLEFT", -2, 2)
-    medallion:SetRace("Human")
+    medallion:SetUnknown()
 
     local detailHeader = ns.CreateInkText(rightPage, "GameFontNormal")
     detailHeader:SetTextColor(0.17, 0.11, 0.06)
     detailHeader:SetPoint("TOPLEFT", medallion, "TOPRIGHT", 6, -5)
-    detailHeader:SetSize(224, 14)
+    detailHeader:SetSize(174, 14)
     detailHeader:SetJustifyH("LEFT")
 
     local detailMeta = ns.CreateInkText(rightPage, "GameFontHighlightSmall")
@@ -182,13 +147,32 @@ function ns.BuildJournalTab(leftPage, rightPage)
     local forgetBtn = ns.CreateBookButton(rightPage, 46, 20, "Forget", "soft")
     forgetBtn:SetPoint("TOPRIGHT", rightPage, "TOPRIGHT", 0, 0)
 
-    local standingDrop = ns.CreateBookDropdown(rightPage, 74, 20, "Ally", { "Ally", "Reliable", "Friend", "Caution" }, function(val)
+    local standingDrop = ns.CreateBookDropdown(rightPage, 72, 20, "Ally", { "Ally", "Reliable", "Friend", "Caution" }, function(val)
         local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
         if not entry then return end
         entry.standing = val
         leftPage:Refresh()
     end)
     standingDrop:SetPoint("RIGHT", forgetBtn, "LEFT", -4, 0)
+
+    local lookupBtn = ns.CreateBookButton(rightPage, 50, 20, "Lookup", "parchment")
+    lookupBtn:SetPoint("RIGHT", standingDrop, "LEFT", -4, 0)
+    lookupBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Query Player Info", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Runs a silent server /who & guild/Almanac lookup to fill race, class, level, and zone.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    lookupBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    lookupBtn:SetScript("OnClick", function()
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        if not entry then return end
+        if ns.ResolvePlayerProfile then
+            ns.ResolvePlayerProfile(entry.name, true)
+        end
+        print("|cfff59e0bWanderer's Almanac:|r Looking up " .. tostring(entry.name) .. " via server /who & guild cache...")
+        leftPage:Refresh()
+    end)
 
     local addRunBtn = ns.CreateBookButton(rightPage, 54, 18, "+1 Run", "purple")
     addRunBtn:SetPoint("TOPRIGHT", forgetBtn, "BOTTOMRIGHT", 0, -4)
@@ -278,7 +262,7 @@ function ns.BuildJournalTab(leftPage, rightPage)
     notesTitle:SetPoint("TOPLEFT", tagRowTop, "BOTTOMLEFT", 0, -28)
     notesTitle:SetText("FIELD NOTES & ENCOUNTERS")
 
-    local noteScroll, noteContent = ns.CreateScrollList(rightPage, 404, 294)
+    local noteScroll, noteContent = ns.CreateScrollList(rightPage, 404, 346)
     noteScroll:SetPoint("TOPLEFT", notesTitle, "BOTTOMLEFT", 0, -6)
 
     local playerRows = {}
@@ -288,7 +272,7 @@ function ns.BuildJournalTab(leftPage, rightPage)
         for _, r in ipairs(noteRows) do r:Hide() end
         local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
         if not entry then
-            medallion:SetRace("Human", 2)
+            medallion:SetUnknown()
             detailHeader:SetText("SELECT PLAYER")
             detailHeader:SetTextColor(0.17, 0.11, 0.06)
             detailMeta:SetText("Pick or add a player.")
@@ -297,14 +281,24 @@ function ns.BuildJournalTab(leftPage, rightPage)
             return
         end
 
+        local cached = ns.LookupProfile and ns.LookupProfile(entry.name) or nil
+        if cached then
+            if not entry.race and cached.race then entry.race = cached.race end
+            if not entry.class and cached.class then entry.class = cached.class end
+            if (not entry.level or entry.level <= 0) and cached.level and cached.level > 0 then
+                entry.level = cached.level
+            end
+        end
         medallion:SetRace(entry.race, entry.sex)
-        local rgb = (ns.ClassInkColors and ns.ClassInkColors[entry.class or "WARRIOR"]) or { 0.17, 0.11, 0.06 }
+        local rgb = (entry.class and ns.ClassInkColors and ns.ClassInkColors[entry.class]) or { 0.17, 0.11, 0.06 }
         detailHeader:SetTextColor(rgb[1], rgb[2], rgb[3])
         detailHeader:SetText(string.upper(entry.name))
-        local raceLabel = (ns.RaceDisplayNames and ns.RaceDisplayNames[entry.race or ""]) or ""
+        local raceLabel = (ns.RaceDisplayLabel and ns.RaceDisplayLabel(entry.race)) or ""
         local racePrefix = raceLabel ~= "" and (raceLabel .. " ") or ""
-        detailMeta:SetText(string.format("Lv %d %s%s · %dx",
-            entry.level or 80, racePrefix, entry.class or "", entry.timesGrouped or 1))
+        local clsLabel = (entry.class and entry.class ~= "") and entry.class or "Unknown"
+        local lvlLabel = (ns.FormatPlayerLevel and ns.FormatPlayerLevel(entry.level)) or ((entry.level and entry.level > 0) and ("Lv " .. entry.level) or "Lv ?")
+        detailMeta:SetText(string.format("%s %s%s · %dx",
+            lvlLabel, racePrefix, clsLabel, entry.timesGrouped or 1))
         standingDrop:SetText(entry.standing or "Ally")
         local sc = entry.score or 0
         scoreText:SetText((sc >= 0 and "+" or "") .. tostring(sc))
@@ -344,7 +338,7 @@ function ns.BuildJournalTab(leftPage, rightPage)
             nr:Show()
             y = y - 47
         end
-        noteContent:SetHeight(math.max(294, math.abs(y) + 10))
+        noteContent:SetHeight(math.max(346, math.abs(y) + 10))
     end
 
     scorePlusBtn:SetScript("OnClick", function()
@@ -477,6 +471,14 @@ function ns.BuildJournalTab(leftPage, rightPage)
             row:SetPoint("TOPLEFT", playerContent, "TOPLEFT", 0, y)
             local isSel = (entry.name == selectedPlayerKey)
             row:SetBackdropColor(isSel and 0.87 or 0.96, isSel and 0.79 or 0.92, isSel and 0.62 or 0.82, 0.96)
+            local rowProf = (not entry.race or not entry.class or not entry.level or entry.level <= 0) and ns.LookupProfile and ns.LookupProfile(entry.name) or nil
+            if rowProf then
+                if not entry.race and rowProf.race then entry.race = rowProf.race end
+                if not entry.class and rowProf.class then entry.class = rowProf.class end
+                if (not entry.level or entry.level <= 0) and rowProf.level and rowProf.level > 0 then
+                    entry.level = rowProf.level
+                end
+            end
             row.med:SetRace(entry.race, entry.sex)
             local sc = entry.score or 0
             local scStr = (sc >= 0 and "+" or "") .. tostring(sc)
@@ -485,12 +487,15 @@ function ns.BuildJournalTab(leftPage, rightPage)
             row.right:SetText(string.format("%s (%s)\n%d notes", entry.standing or "Ally", scStr, #(entry.notes or {})))
             row:SetScript("OnClick", function()
                 selectedPlayerKey = entry.name
+                if (not entry.race or not entry.class or not entry.level or entry.level <= 0) and ns.ResolvePlayerProfile then
+                    ns.ResolvePlayerProfile(entry.name, false)
+                end
                 leftPage:Refresh()
             end)
             row:Show()
             y = y - 45
         end
-        playerContent:SetHeight(math.max(384, math.abs(y) + 10))
+        playerContent:SetHeight(math.max(386, math.abs(y) + 10))
         RefreshDetails()
     end
 end

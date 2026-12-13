@@ -8,9 +8,9 @@ ns.ActiveTabIndex = 2
 
 local TEX_DIR = "Interface\\AddOns\\WanderersAlmanac\\Textures\\"
 
--- The book is designed at 1180x760.  0.75 keeps the two-page spread readable
--- while leaving the rest of the screen usable.
-local DEFAULT_UI_SCALE = 0.75
+-- The book is designed at 1040x774 (native spellbook proportions).
+-- 0.80 keeps the two-page spread crisp while leaving the rest of the screen usable.
+local DEFAULT_UI_SCALE = 0.80
 local MIN_UI_SCALE = 0.50
 local MAX_UI_SCALE = 1.00
 
@@ -31,12 +31,12 @@ function ns.SetUIScale(value)
     return scale
 end
 
--- Fixed clickable ribbon coordinates (in 1180x760 frame) strictly confined to each painted bottom-left ribbon
+-- Fixed clickable ribbon coordinates (in 1040x774 frame) strictly confined to each painted bottom-left ribbon
 local TAB_DEFS = {
-    { name = "Groups",   x = 138, y = -611, w = 61, h = 114, notch = 22 },
-    { name = "Dungeons", x = 243, y = -629, w = 59, h = 127, notch = 22 },
-    { name = "Players",  x = 350, y = -636, w = 61, h = 104, notch = 22 },
-    { name = "Journal",  x = 457, y = -630, w = 58, h = 122, notch = 22 },
+    { name = "Groups",   x = 123, y = -634, w = 55, h = 107, notch = 18 },
+    { name = "Dungeons", x = 214, y = -646, w = 55, h = 123, notch = 18 },
+    { name = "Players",  x = 309, y = -639, w = 54, h = 114, notch = 18 },
+    { name = "Journal",  x = 400, y = -652, w = 56, h = 113, notch = 26 },
 }
 
 local BUTTON_PALETTES = {
@@ -320,19 +320,48 @@ function ns.CreateRaceMedallion(parent, size)
     local med = CreateFrame("Frame", nil, parent)
     med:SetSize(size, size)
 
+    med.unknownBg = med:CreateTexture(nil, "BACKGROUND")
+    med.unknownBg:SetAllPoints(med)
+    med.unknownBg:SetTexture("Interface\\AddOns\\WanderersAlmanac\\Textures\\CardParchment")
+    med.unknownBg:SetVertexColor(0.84, 0.74, 0.56, 0.90)
+    med.unknownBg:Hide()
+
+    med.unknownTxt = med:CreateFontString(nil, "OVERLAY", size >= 36 and "GameFontNormalLarge" or "GameFontNormalSmall")
+    med.unknownTxt:SetPoint("CENTER", med, "CENTER", 0, 0)
+    med.unknownTxt:SetTextColor(0.42, 0.30, 0.17)
+    med.unknownTxt:SetShadowColor(0, 0, 0, 0)
+    med.unknownTxt:SetText("?")
+    med.unknownTxt:Hide()
+
     med.icon = med:CreateTexture(nil, "ARTWORK")
     med.icon:SetAllPoints(med)
     med.icon:SetTexCoord(0, 1, 0, 1)
-    med.icon:SetTexture("Interface\\AddOns\\WanderersAlmanac\\Textures\\RaceHuman")
+    med.icon:Hide()
+
+    function med:SetUnknown()
+        self.icon:Hide()
+        self.unknownBg:Show()
+        self.unknownTxt:Show()
+    end
 
     function med:SetRace(engRace)
-        local tex = ns.GetRaceIconTexture and ns.GetRaceIconTexture(engRace)
-            or "Interface\\AddOns\\WanderersAlmanac\\Textures\\RaceHuman"
-        self.icon:SetTexture(tex)
+        local tex = ns.GetRaceIconTexture and ns.GetRaceIconTexture(engRace) or nil
+        if tex then
+            self.unknownBg:Hide()
+            self.unknownTxt:Hide()
+            self.icon:SetTexture(tex)
+            self.icon:SetTexCoord(0, 1, 0, 1)
+            self.icon:Show()
+        else
+            self:SetUnknown()
+        end
     end
+
     function med:SetClass()
-        self:SetRace("Human")
+        self:SetUnknown()
     end
+
+    med:SetUnknown()
     return med
 end
 ns.CreateClassMedallion = ns.CreateRaceMedallion
@@ -391,7 +420,7 @@ function ns.BuildMainFrame()
     if ns.MainFrame then return end
 
     local f = CreateFrame("Frame", "WanderersAlmanacMainFrame", UIParent)
-    f:SetSize(1180, 760)
+    f:SetSize(1040, 774)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
     -- Sit above normal UI the way the world map does, so the book is not
     -- sliced up by action bars and other frames while it is open.
@@ -434,7 +463,7 @@ function ns.BuildMainFrame()
     -- Gold-Trimmed Top-Right Close Button nestled on the brass corner
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(24, 24)
-    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
     closeBtn:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -491,16 +520,16 @@ function ns.BuildMainFrame()
         end)
         ns.TabButtons[i] = tab
 
-        -- Inner parchment page regions inset cleanly inside the dark-brown double-line borders (406x507 each)
+        -- Inner parchment page regions inset cleanly inside the brown hairline page borders (408x562 each)
         local leftPage = CreateFrame("Frame", nil, f)
-        leftPage:SetPoint("TOPLEFT", f, "TOPLEFT", 142, -56)
-        leftPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 548, 197)
+        leftPage:SetPoint("TOPLEFT", f, "TOPLEFT", 78, -44)
+        leftPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 486, 168)
         leftPage:Hide()
         ns.LeftPages[i] = leftPage
 
         local rightPage = CreateFrame("Frame", nil, f)
-        rightPage:SetPoint("TOPLEFT", f, "TOPLEFT", 632, -56)
-        rightPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 1038, 197)
+        rightPage:SetPoint("TOPLEFT", f, "TOPLEFT", 554, -44)
+        rightPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 962, 168)
         rightPage:Hide()
         ns.RightPages[i] = rightPage
     end

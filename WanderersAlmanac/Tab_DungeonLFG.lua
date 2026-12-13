@@ -227,7 +227,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         freshAnchor = p
     end
 
-    local scroll, content = ns.CreateScrollList(rightPage, 404, 355)
+    local scroll, content = ns.CreateScrollList(rightPage, 404, 408)
     scroll:SetPoint("TOPLEFT", myRoleBtn, "BOTTOMLEFT", 0, -6)
 
     local emptyTxt = ns.CreateInkText(rightPage, "GameFontHighlightSmall")
@@ -241,11 +241,13 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             if roles[r] then table.insert(activeRoles, r) end
         end
         local _, engClass = UnitClass("player")
+        local _, engRace = UnitRace("player")
         local now = time()
         return {
             author = UnitName("player") or "Player",
             authorClass = engClass or "WARRIOR",
-            authorLevel = UnitLevel("player") or 80,
+            authorLevel = UnitLevel("player") or 0,
+            authorRace = engRace,
             dungeon = selectedDungeon,
             difficulty = selectedDiff,
             listingType = selectedType,
@@ -319,9 +321,12 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     row:SetSize(374, 92)
                     ns.StyleParchmentCard(row, 0.96)
 
+                    row.med = ns.CreateRaceMedallion(row, 26)
+                    row.med:SetPoint("TOPLEFT", row, "TOPLEFT", 6, -6)
+
                     row.header = ns.CreateInkText(row, "GameFontNormalSmall")
-                    row.header:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -6)
-                    row.header:SetSize(286, 13)
+                    row.header:SetPoint("TOPLEFT", row, "TOPLEFT", 38, -6)
+                    row.header:SetSize(256, 13)
                     row.header:SetJustifyH("LEFT")
 
                     row.timeElapsed = ns.CreateInkText(row, "GameFontDisableSmall")
@@ -333,18 +338,18 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     row.meta = ns.CreateInkText(row, "GameFontDisableSmall")
                     row.meta:SetTextColor(0.36, 0.27, 0.17)
                     row.meta:SetPoint("TOPLEFT", row.header, "BOTTOMLEFT", 0, -2)
-                    row.meta:SetSize(358, 12)
+                    row.meta:SetSize(328, 12)
                     row.meta:SetJustifyH("LEFT")
 
                     row.roles = ns.CreateInkText(row, "GameFontHighlightSmall")
                     row.roles:SetPoint("TOPLEFT", row.meta, "BOTTOMLEFT", 0, -2)
-                    row.roles:SetSize(358, 12)
+                    row.roles:SetSize(328, 12)
                     row.roles:SetJustifyH("LEFT")
 
                     -- Sits cleanly above the dedicated bottom button row (y=-49..-64 vs buttons at y=-68..-86)
                     row.sub = ns.CreateInkText(row, "GameFontHighlightSmall")
                     row.sub:SetPoint("TOPLEFT", row.roles, "BOTTOMLEFT", 0, -2)
-                    row.sub:SetSize(358, 15)
+                    row.sub:SetSize(328, 15)
                     row.sub:SetJustifyH("LEFT")
                     row.sub:SetJustifyV("TOP")
 
@@ -366,13 +371,29 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     rows[shown] = row
                 end
                 row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
+                local authorRace = item.authorRace
+                if not authorRace and item.isOwn then
+                    authorRace = select(2, UnitRace("player"))
+                elseif not authorRace and ns.LookupProfile then
+                    local prof = ns.LookupProfile(item.author)
+                    if prof and prof.race then authorRace = prof.race end
+                end
+                row.med:SetRace(authorRace)
                 row.listedAt = item.listedAt or item.updatedAt or now
                 row.header:SetText(string.format("|cff214a27[%s]|r |cff2b1a0e%s (%s)|r",
                     item.listingType or "LFM", item.dungeon or "?", item.difficulty or "Normal"))
                 row.timeElapsed:SetText(ns.FormatTimeElapsed(row.listedAt))
-                row.meta:SetText(string.format("%s · Lv %d · %s",
+                local authorLvl = tonumber(item.authorLevel) or 0
+                if authorLvl <= 0 and ns.LookupProfile then
+                    local prof = ns.LookupProfile(item.author)
+                    if prof and tonumber(prof.level) and tonumber(prof.level) > 0 then
+                        authorLvl = tonumber(prof.level)
+                    end
+                end
+                local lvlStr = (ns.FormatPlayerLevel and ns.FormatPlayerLevel(authorLvl)) or (authorLvl > 0 and ("Lv " .. authorLvl) or "Lv ?")
+                row.meta:SetText(string.format("%s · %s · %s",
                     ns.FormatInkClassName(item.author, item.authorClass),
-                    item.authorLevel or 80,
+                    lvlStr,
                     item.source or "Addon"))
                 local roleText = "Needs " .. ns.FormatRoleIcons(item.rolesText)
                 local askedCount = (ns.GetInterestCount and ns.GetInterestCount(item)) or 0
@@ -409,7 +430,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                             if ns.SendInviteAck then ns.SendInviteAck(item, name) end
                             if ns.RecordPlayerByName then
                                 ns.RecordPlayerByName(name, p and p.class or nil, p and p.level or nil,
-                                    item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"))
+                                    item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"), p and p.race or nil)
                             end
                             if ns.RemoveInterest then ns.RemoveInterest(item, name) end
                             leftPage:Refresh()
@@ -438,7 +459,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                         InviteUnit(item.author)
                         if ns.SendInviteAck then ns.SendInviteAck(item, item.author) end
                         if ns.RecordPlayerByName then
-                            ns.RecordPlayerByName(item.author, item.authorClass, item.authorLevel, item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"))
+                            ns.RecordPlayerByName(item.author, item.authorClass, item.authorLevel, item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"), item.authorRace)
                         end
                     end)
                 end
@@ -448,6 +469,6 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         end
         countR:SetText(string.format("%d entries", shown))
         if shown == 0 then emptyTxt:Show() else emptyTxt:Hide() end
-        content:SetHeight(math.max(355, math.abs(y) + 10))
+        content:SetHeight(math.max(408, math.abs(y) + 10))
     end
 end

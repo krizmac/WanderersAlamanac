@@ -141,9 +141,11 @@ function ns.RaceDisplayLabel(engRace)
     return ns.RaceDisplayNames[token] or token
 end
 
--- Returns Wanderer's Almanac custom circular race medallion TGA texture
+-- Returns Wanderer's Almanac custom circular race medallion TGA texture,
+-- or nil when the player's race is genuinely unknown (so UI can show ? instead of Human).
 function ns.GetRaceIconTexture(engRace)
-    local token = ns.NormalizeRaceToken(engRace) or "Human"
+    local token = ns.NormalizeRaceToken(engRace)
+    if not token then return nil end
     return "Interface\\AddOns\\WanderersAlmanac\\Textures\\Race" .. token
 end
 
@@ -348,8 +350,9 @@ function ns.RememberProfile(name, profile, source)
     local stored = ns.ProfileCache[key] or {}
     stored.name = stored.name or short
     if profile.name then stored.name = profile.name end
-    if profile.race and profile.race ~= "" then stored.race = profile.race end
-    if profile.class and profile.class ~= "" then stored.class = profile.class end
+    local normRace = ns.NormalizeRaceToken and ns.NormalizeRaceToken(profile.race)
+    if normRace then stored.race = normRace end
+    if profile.class and profile.class ~= "" then stored.class = string.upper(profile.class) end
     if tonumber(profile.level) and tonumber(profile.level) > 0 then
         stored.level = tonumber(profile.level)
     end
@@ -368,9 +371,172 @@ function ns.RememberProfile(name, profile, source)
         if stored.class and entry.class ~= stored.class then entry.class = stored.class; changed = true end
         if stored.level and (entry.level or 0) ~= stored.level then entry.level = stored.level; changed = true end
         if stored.sex and entry.sex ~= stored.sex then entry.sex = stored.sex; changed = true end
+        if stored.zone and stored.zone ~= "" and (not entry.lastZone or entry.lastZone == "" or entry.lastZone == "Azeroth") then
+            entry.lastZone = stored.zone
+            changed = true
+        end
     end
-    if changed and ns.RefreshActiveTab then ns.RefreshActiveTab() end
+    if (changed or (ns.MainFrame and ns.MainFrame:IsShown())) and ns.RefreshActiveTab then ns.RefreshActiveTab() end
     return true
+end
+
+-- ========== Silent Private-Server /who Lookup (Level / Race / Class / Zone) ==========
+-- In WoW 3.3.5a (Interface 30300), SendWho() + GetWhoInfo() returns all 7 fields
+-- directly from the server for ANY online player on the realm:
+--   name, guild, level, race, class, zone, classFileName
+-- We suppress the Who window popup cleanly while our silent query is in flight
+-- and throttle to 5.5s to stay friendly with private-server /who rate limits.
+local LOCALIZED_CLASS_FALLBACK = {
+    warrior = "WARRIOR", paladin = "PALADIN", hunter = "HUNTER", rogue = "ROGUE",
+    priest = "PRIEST", deathknight = "DEATHKNIGHT", shaman = "SHAMAN",
+    mage = "MAGE", warlock = "WARLOCK", druid = "DRUID",
+}
+
+local function NormalizeClassToken(cls)
+    if not cls or cls == "" then return nil end
+    local key = string.lower(string.gsub(tostring(cls), "[%s_%-]", ""))
+    return LOCALIZED_CLASS_FALLBACK[key] or string.upper(tostring(cls))
+end
+
+local WHO_COOLDOWN = 5.5
+local WHO_TIMEOUT = 4.0
+local whoQueue = {}
+local whoQueuedSet = {}
+local whoLastSentAt = 0
+local whoActiveTarget = nil
+local whoActiveStartedAt = 0
+local whoSuppressedFriends = false
+local whoLastQueriedNameAt = {}
+local whoFrame = CreateFrame("Frame")
+whoFrame:Hide()
+
+local function RestoreFriendsWhoFrame()
+    if whoSuppressedFriends then
+        whoSuppressedFriends = false
+        if FriendsFrame and FriendsFrame.RegisterEvent then
+            FriendsFrame:RegisterEvent("WHO_LIST_UPDATE")
+        end
+        if SetWhoToUI then SetWhoToUI(0) end
+    end
+end
+
+local function PumpWhoQueue()
+    if whoActiveTarget then
+        if (GetTime() - whoActiveStartedAt) >= WHO_TIMEOUT then
+            whoActiveTarget = nil
+            RestoreFriendsWhoFrame()
+        else
+            return
+        end
+    end
+    if #whoQueue == 0 then
+        whoFrame:Hide()
+        return
+    end
+    local now = GetTime()
+    if (now - whoLastSentAt) < WHO_COOLDOWN then return end
+    if not SendWho then
+        wipe(whoQueue)
+        wipe(whoQueuedSet)
+        whoFrame:Hide()
+        return
+    end
+
+    local nextName = table.remove(whoQueue, 1)
+    whoQueuedSet[string.lower(nextName)] = nil
+    whoActiveTarget = nextName
+    whoActiveStartedAt = now
+    whoLastSentAt = now
+    whoLastQueriedNameAt[string.lower(nextName)] = now
+
+    if FriendsFrame and not FriendsFrame:IsShown() then
+        FriendsFrame:UnregisterEvent("WHO_LIST_UPDATE")
+        whoSuppressedFriends = true
+    end
+    if SetWhoToUI then SetWhoToUI(1) end
+    SendWho('n-"' .. nextName .. '"')
+end
+
+whoFrame:RegisterEvent("WHO_LIST_UPDATE")
+whoFrame:SetScript("OnEvent", function()
+    if not whoActiveTarget then return end
+    local targetLower = string.lower(whoActiveTarget)
+    local numWho = (GetNumWhoResults and GetNumWhoResults()) or 0
+    for i = 1, numWho do
+        local wName, _, wLevel, wRace, wClass, wZone, wClassFile = GetWhoInfo(i)
+        if wName and wName ~= "" then
+            local shortW = ns.ShortPlayerName(wName)
+            local isMatch = (string.lower(shortW) == targetLower)
+            if isMatch or ns.FindJournalEntry(shortW) then
+                ns.RememberProfile(shortW, {
+                    name = shortW,
+                    race = wRace,
+                    class = NormalizeClassToken(wClassFile or wClass),
+                    level = tonumber(wLevel) or 0,
+                    zone = wZone,
+                }, "Who")
+            end
+            if isMatch then break end
+        end
+    end
+    whoActiveTarget = nil
+    RestoreFriendsWhoFrame()
+    if #whoQueue == 0 then whoFrame:Hide() end
+end)
+
+local whoAcc = 0
+whoFrame:SetScript("OnUpdate", function(self, elapsed)
+    whoAcc = whoAcc + elapsed
+    if whoAcc < 0.25 then return end
+    whoAcc = 0
+    PumpWhoQueue()
+end)
+
+function ns.QueueWhoLookup(name, forceNow)
+    local short = ns.ShortPlayerName(name)
+    if short == "" then return false end
+    local key = string.lower(short)
+    local now = GetTime()
+    if not forceNow and whoLastQueriedNameAt[key] and (now - whoLastQueriedNameAt[key]) < 45 then
+        return false
+    end
+    if whoQueuedSet[key] or (whoActiveTarget and string.lower(whoActiveTarget) == key) then
+        return false
+    end
+    if #whoQueue >= 12 then return false end
+    whoQueuedSet[key] = true
+    table.insert(whoQueue, short)
+    whoFrame:Show()
+    PumpWhoQueue()
+    return true
+end
+
+-- Unified resolver: Live Units -> Cache/Guild Roster -> Silent Addon Q/P -> Silent Server /who
+function ns.ResolvePlayerProfile(name, forceQuery)
+    local short = ns.ShortPlayerName(name)
+    if short == "" then return nil end
+
+    local live = ns.FindLiveProfileByName and ns.FindLiveProfileByName(short) or nil
+    if live then
+        ns.RememberProfile(short, live, "Live")
+        return live
+    end
+
+    local known = ns.LookupProfile and ns.LookupProfile(short) or nil
+    if known and (known.race or known.class or known.level) then
+        ns.RememberProfile(short, known, "Lookup")
+    end
+
+    local missingData = (not known)
+        or (not ns.NormalizeRaceToken(known.race))
+        or (not known.class or known.class == "")
+        or ((tonumber(known.level) or 0) <= 0)
+
+    if forceQuery or missingData then
+        if ns.QueryPlayerProfile then ns.QueryPlayerProfile(short, true) end
+        ns.QueueWhoLookup(short, forceQuery)
+    end
+    return known
 end
 
 -- ========== LFG Listing Helpers ==========
@@ -572,7 +738,7 @@ function ns.RecordGroupedUnit(unit, customNote)
         ns.RememberProfile(fullName, {
             name = ns.ShortPlayerName(fullName),
             class = englishClass,
-            race = englishRace,
+            race = (ns.NormalizeRaceToken and ns.NormalizeRaceToken(englishRace)) or nil,
             level = level,
             sex = sex,
         }, "Group")
@@ -582,15 +748,21 @@ end
 
 function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, englishRace, sex)
     if not fullName or fullName == "" or not WanderersAlmanacDB then return end
-    -- Fill any gap from the guild roster, a live unit, or a prior silent
-    -- handshake.  Never override a value the caller already knows.
+    if englishClass == "" then englishClass = nil end
+    if englishRace == "" then englishRace = nil end
+    -- Fill any gap from a live unit, guild roster, or cached /who & Almanac profile.
     local known = ns.LookupProfile and ns.LookupProfile(fullName) or nil
     if known then
         englishClass = englishClass or known.class
         if not (tonumber(level) and tonumber(level) > 0) then level = known.level end
         englishRace = englishRace or known.race
         if not (tonumber(sex) and tonumber(sex) > 0) then sex = known.sex end
+        if (not zone or zone == "" or zone == "Azeroth") and known.zone and known.zone ~= "" then
+            zone = known.zone
+        end
     end
+    local normRace = (ns.NormalizeRaceToken and ns.NormalizeRaceToken(englishRace)) or nil
+    local normClass = (englishClass and englishClass ~= "") and string.upper(englishClass) or nil
     local nowStr = date("%Y-%m-%d %H:%M")
     local db = WanderersAlmanacDB.journal
     local entry = db[fullName]
@@ -599,10 +771,10 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
     if not entry then
         entry = {
             name = fullName,
-            class = englishClass,
-            race = englishRace,
+            class = normClass,
+            race = normRace,
             sex = sex or 2,
-            level = (level and level > 0) and level or 0,
+            level = (tonumber(level) and tonumber(level) > 0) and tonumber(level) or 0,
             lastZone = useZone,
             lastGroupedAt = nowStr,
             timesGrouped = 1,
@@ -618,10 +790,10 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
             createdAt = nowStr,
         })
     else
-        if englishClass then entry.class = englishClass end
-        if englishRace and englishRace ~= "" then entry.race = englishRace end
+        if normClass then entry.class = normClass end
+        if normRace then entry.race = normRace end
         if sex and sex > 0 then entry.sex = sex end
-        if level and level > 0 then entry.level = level end
+        if tonumber(level) and tonumber(level) > 0 then entry.level = tonumber(level) end
         entry.lastZone = useZone
         entry.lastGroupedAt = nowStr
         if not entry._lastSessionStamp or (time() - entry._lastSessionStamp) > 1200 then
@@ -635,6 +807,9 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
                 createdAt = nowStr,
             })
         end
+    end
+    if (not entry.race or not entry.class or not entry.level or entry.level <= 0) and ns.ResolvePlayerProfile then
+        ns.ResolvePlayerProfile(fullName, false)
     end
 end
 
@@ -895,6 +1070,7 @@ eventFrame:RegisterEvent("PARTY_MEMBERS_CHANGED")
 eventFrame:RegisterEvent("RAID_ROSTER_UPDATE")
 eventFrame:RegisterEvent("GUILD_ROSTER_UPDATE")
 eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+eventFrame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 eventFrame:RegisterEvent("ACHIEVEMENT_EARNED")
 eventFrame:RegisterEvent("LFG_COMPLETION_REWARD")
@@ -971,6 +1147,11 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if UnitExists("target") and UnitIsPlayer("target") and ns.UnitProfile and ns.RememberProfile then
             local profile = ns.UnitProfile("target")
             if profile then ns.RememberProfile(profile.name, profile, "Target") end
+        end
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        if UnitExists("mouseover") and UnitIsPlayer("mouseover") and ns.UnitProfile and ns.RememberProfile then
+            local profile = ns.UnitProfile("mouseover")
+            if profile then ns.RememberProfile(profile.name, profile, "Mouseover") end
         end
     elseif event == "PLAYER_LEVEL_UP" then
         if WanderersAlmanacDB and WanderersAlmanacDB.settings and WanderersAlmanacDB.settings.autoLogMilestones then
