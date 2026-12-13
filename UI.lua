@@ -199,24 +199,87 @@ function ns.CreateBookInput(parent, width, height, placeholder)
     return box
 end
 
--- Reusable Parchment Popup Menu (zero black UIDropDownMenu chrome)
+-- Reusable Parchment Popup Menu (virtualized direct rows - zero ScrollFrame clipping bugs in 3.3.5a)
 local popupMenu = nil
+local POPUP_MAX_VISIBLE = 14
+local POPUP_ROW_H = 20
+
+local function RenderPopupRows(m)
+    local items = m._items or {}
+    local total = #items
+    local visible = math.min(total, POPUP_MAX_VISIBLE)
+    local maxOffset = math.max(0, total - visible)
+    m._offset = math.max(0, math.min(maxOffset, m._offset or 0))
+
+    local useScroll = (total > POPUP_MAX_VISIBLE)
+    local rowW = (m._width or 180) - (useScroll and 28 or 12)
+    local baseLvl = (m:GetFrameLevel() or 10) + 2
+
+    for i = 1, POPUP_MAX_VISIBLE do
+        local r = m.rows[i]
+        local itemIdx = m._offset + i
+        if i <= visible and itemIdx <= total then
+            local entry = items[itemIdx]
+            local isHeader = type(entry) == "table" and entry.header == true
+            local label = type(entry) == "table" and entry.label or tostring(entry)
+            local value = type(entry) == "table" and (entry.value or entry.label) or entry
+            local display = type(entry) == "table" and (entry.display or entry.label) or label
+
+            r:SetFrameLevel(baseLvl)
+            r:SetSize(rowW, POPUP_ROW_H)
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", m, "TOPLEFT", 6, -6 - ((i - 1) * POPUP_ROW_H))
+            r.txt:SetText(label)
+
+            if isHeader then
+                r:Disable()
+                r.hl:SetAlpha(0)
+                r.txt:SetTextColor(0.50, 0.15, 0.10)
+                r:SetScript("OnClick", nil)
+            else
+                r:Enable()
+                r.hl:SetAlpha(1)
+                r.txt:SetTextColor(0.20, 0.12, 0.06)
+                r:SetScript("OnClick", function()
+                    m:Hide()
+                    if m._onSelect then m._onSelect(value, display) end
+                end)
+            end
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
+
+    if useScroll and m.sb then
+        m._syncingSlider = true
+        m.sb:SetMinMaxValues(0, maxOffset)
+        m.sb:SetValue(m._offset)
+        m._syncingSlider = false
+        m.sb:Show()
+        m.upBtn:Show()
+        m.dnBtn:Show()
+    elseif m.sb then
+        m.sb:Hide()
+        m.upBtn:Hide()
+        m.dnBtn:Hide()
+    end
+end
+
 local function GetPopupMenu()
     if popupMenu then return popupMenu end
-    -- Parented to the book so it inherits its scale and fullscreen strata;
-    -- otherwise a scaled-down book would pop full-size menus underneath it.
+    -- FULLSCREEN_DIALOG sits cleanly above the FULLSCREEN book and DIALOG Safety popover
+    -- without extreme FrameLevel values or ScrollFrame scissor clipping.
     local m = CreateFrame("Frame", "WanderersAlmanacPopupMenu", ns.MainFrame or UIParent)
-    m:SetFrameStrata("FULLSCREEN")
-    -- The book's own rows/buttons live at higher frame levels than a plain
-    -- child frame, so without a high level the menu would sit *under* the
-    -- page content and look washed out.  Keep it above everything in the book.
-    m:SetFrameLevel(500)
+    m:SetFrameStrata("FULLSCREEN_DIALOG")
+    m:SetFrameLevel(20)
     m:SetAlpha(1)
     m:SetClampedToScreen(true)
     m:EnableMouse(true)
+    m:EnableMouseWheel(true)
     m:SetBackdrop({
         bgFile = TEX_DIR .. "TileParchment",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
         tile = true,
         tileSize = 128,
         edgeSize = 10,
@@ -224,8 +287,121 @@ local function GetPopupMenu()
     })
     m:SetBackdropColor(1, 0.98, 0.93, 1)
     m:SetBackdropBorderColor(0.36, 0.26, 0.14, 1)
-    m:Hide()
+
     m.rows = {}
+    for i = 1, POPUP_MAX_VISIBLE do
+        local r = CreateFrame("Button", nil, m)
+        r:SetFrameLevel(22)
+        r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+        r.hl:SetAllPoints(r)
+        r.hl:SetTexture(0.74, 0.58, 0.36, 0.28)
+        r.txt = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        r.txt:SetPoint("LEFT", r, "LEFT", 6, 0)
+        r.txt:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+        r.txt:SetHeight(POPUP_ROW_H)
+        r.txt:SetTextColor(0.20, 0.12, 0.06)
+        r.txt:SetShadowColor(0, 0, 0, 0)
+        r.txt:SetShadowOffset(0, 0)
+        r.txt:SetJustifyH("LEFT")
+        r.txt:SetJustifyV("MIDDLE")
+        r:EnableMouseWheel(true)
+        r:SetScript("OnMouseWheel", function(_, delta)
+            if not m._items or #m._items <= POPUP_MAX_VISIBLE then return end
+            m._offset = (m._offset or 0) - (delta * 3)
+            RenderPopupRows(m)
+        end)
+        r:Hide()
+        m.rows[i] = r
+    end
+
+    -- Compact parchment scrollbar (Up / Slider / Down) for long menus like Dungeons
+    local upBtn = CreateFrame("Button", nil, m)
+    upBtn:SetFrameLevel(22)
+    upBtn:SetSize(16, 16)
+    upBtn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -5, -6)
+    upBtn:SetBackdrop({
+        bgFile = "Interface\ChatFrame\ChatFrameBackground",
+        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 6,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    upBtn:SetBackdropColor(0.86, 0.78, 0.62, 1)
+    upBtn:SetBackdropBorderColor(0.45, 0.33, 0.19, 1)
+    local upTxt = upBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    upTxt:SetPoint("CENTER", 0, 0)
+    upTxt:SetTextColor(0.24, 0.14, 0.06)
+    upTxt:SetShadowColor(0, 0, 0, 0)
+    upTxt:SetText("^")
+    upBtn:SetScript("OnClick", function()
+        m._offset = (m._offset or 0) - 3
+        RenderPopupRows(m)
+    end)
+    upBtn:Hide()
+    m.upBtn = upBtn
+
+    local dnBtn = CreateFrame("Button", nil, m)
+    dnBtn:SetFrameLevel(22)
+    dnBtn:SetSize(16, 16)
+    dnBtn:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -5, 6)
+    dnBtn:SetBackdrop({
+        bgFile = "Interface\ChatFrame\ChatFrameBackground",
+        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 6,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    dnBtn:SetBackdropColor(0.86, 0.78, 0.62, 1)
+    dnBtn:SetBackdropBorderColor(0.45, 0.33, 0.19, 1)
+    local dnTxt = dnBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    dnTxt:SetPoint("CENTER", 0, 0)
+    dnTxt:SetTextColor(0.24, 0.14, 0.06)
+    dnTxt:SetShadowColor(0, 0, 0, 0)
+    dnTxt:SetText("v")
+    dnBtn:SetScript("OnClick", function()
+        m._offset = (m._offset or 0) + 3
+        RenderPopupRows(m)
+    end)
+    dnBtn:Hide()
+    m.dnBtn = dnBtn
+
+    local sb = CreateFrame("Slider", nil, m)
+    sb:SetFrameLevel(22)
+    sb:SetOrientation("VERTICAL")
+    sb:SetWidth(14)
+    sb:SetPoint("TOP", upBtn, "BOTTOM", 0, -2)
+    sb:SetPoint("BOTTOM", dnBtn, "TOP", 0, 2)
+    sb:SetBackdrop({
+        bgFile = "Interface\ChatFrame\ChatFrameBackground",
+        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 6,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    sb:SetBackdropColor(0.82, 0.73, 0.56, 0.85)
+    sb:SetBackdropBorderColor(0.45, 0.33, 0.19, 0.9)
+    local thumb = sb:CreateTexture(nil, "OVERLAY")
+    thumb:SetTexture(0.45, 0.30, 0.15, 0.95)
+    thumb:SetSize(10, 28)
+    sb:SetThumbTexture(thumb)
+    sb:SetValueStep(1)
+    sb:SetMinMaxValues(0, 1)
+    sb:SetValue(0)
+    sb:SetScript("OnValueChanged", function(self, val)
+        if m._syncingSlider then return end
+        local idx = math.floor((val or 0) + 0.5)
+        if idx ~= m._offset then
+            m._offset = idx
+            RenderPopupRows(m)
+        end
+    end)
+    sb:Hide()
+    m.sb = sb
+
+    m:SetScript("OnMouseWheel", function(self, delta)
+        if not self._items or #self._items <= POPUP_MAX_VISIBLE then return end
+        self._offset = (self._offset or 0) - (delta * 3)
+        RenderPopupRows(self)
+    end)
+
+    m:Hide()
     tinsert(UISpecialFrames, "WanderersAlmanacPopupMenu")
     popupMenu = m
     return m
@@ -237,79 +413,18 @@ function ns.OpenBookMenu(anchorFrame, items, onSelect, menuWidth)
         m:Hide()
         return
     end
+    items = items or {}
     m._owner = anchorFrame
-    for _, r in ipairs(m.rows) do r:Hide() end
+    m._items = items
+    m._onSelect = onSelect
+    m._offset = 0
+    m._width = menuWidth or anchorFrame:GetWidth() or 180
 
-    local w = menuWidth or anchorFrame:GetWidth() or 180
-    local maxVisible = math.min(#items, 14)
-    local rowH = 20
-    local y = -6
-
-    if not m.scroll then
-        m.scroll = CreateFrame("ScrollFrame", "WanderersAlmanacPopupScroll", m, "UIPanelScrollFrameTemplate")
-        m.scroll:SetPoint("TOPLEFT", m, "TOPLEFT", 6, -6)
-        m.scroll:EnableMouseWheel(true)
-        m.scroll:SetScript("OnMouseWheel", function(self, delta)
-            local cur = self:GetVerticalScroll() or 0
-            local maxScroll = self:GetVerticalScrollRange() or 0
-            local nextVal = math.max(0, math.min(maxScroll, cur - (delta * 60)))
-            self:SetVerticalScroll(nextVal)
-        end)
-        m.content = CreateFrame("Frame", nil, m.scroll)
-        m.scroll:SetScrollChild(m.content)
-    end
-
-    local useScroll = (#items > 14)
-    local visibleH = maxVisible * rowH
-    m:SetSize(w, visibleH + 12)
-    m.scroll:SetSize(w - (useScroll and 28 or 12), visibleH)
-    m.content:SetSize(w - (useScroll and 30 or 12), #items * rowH)
-    m.scroll:SetVerticalScroll(0)
-
-    local rowW = w - (useScroll and 32 or 12)
-    y = 0
-    for idx, entry in ipairs(items) do
-        local isHeader = type(entry) == "table" and entry.header == true
-        local label = type(entry) == "table" and entry.label or tostring(entry)
-        local value = type(entry) == "table" and (entry.value or entry.label) or entry
-        local display = type(entry) == "table" and (entry.display or entry.label) or label
-        local r = m.rows[idx]
-        if not r then
-            r = CreateFrame("Button", nil, m.content)
-            r.hl = r:CreateTexture(nil, "HIGHLIGHT")
-            r.hl:SetAllPoints(r)
-            r.hl:SetTexture(0.74, 0.58, 0.36, 0.28)
-            r.txt = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            r.txt:SetPoint("LEFT", r, "LEFT", 6, 0)
-            r.txt:SetTextColor(0.20, 0.12, 0.06)
-            r.txt:SetShadowColor(0, 0, 0, 0)
-            r.txt:SetJustifyH("LEFT")
-            m.rows[idx] = r
-        end
-        r:SetSize(rowW, rowH)
-        r:SetPoint("TOPLEFT", m.content, "TOPLEFT", 0, y)
-        r.txt:SetWidth(rowW - 10)
-        r.txt:SetText(label)
-        if isHeader then
-            r:Disable()
-            r.hl:SetAlpha(0)
-            r.txt:SetTextColor(0.48, 0.14, 0.10)
-            r:SetScript("OnClick", nil)
-        else
-            r:Enable()
-            r.hl:SetAlpha(1)
-            r.txt:SetTextColor(0.20, 0.12, 0.06)
-            r:SetScript("OnClick", function()
-                m:Hide()
-                if onSelect then onSelect(value, display) end
-            end)
-        end
-        r:Show()
-        y = y - rowH
-    end
-
+    local visible = math.max(1, math.min(#items, POPUP_MAX_VISIBLE))
+    m:SetSize(m._width, (visible * POPUP_ROW_H) + 12)
     m:ClearAllPoints()
     m:SetPoint("TOPLEFT", anchorFrame, "BOTTOMLEFT", 0, -2)
+    RenderPopupRows(m)
     m:Show()
 end
 
