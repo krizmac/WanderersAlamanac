@@ -2,7 +2,7 @@
 ## Title: Wanderer's Almanac
 ## Notes: Hardcore Dungeon LFG, Open-World Groups, Guild Peer Ratings, Pre-Pull Readiness, and Best Moments Journal
 ## Author: Wayfarer
-## Version: 1.6.3
+## Version: 1.6.4
 ## SavedVariables: WanderersAlmanacDB
 ## SavedVariablesPerCharacter: WanderersAlmanacCharDB
 
