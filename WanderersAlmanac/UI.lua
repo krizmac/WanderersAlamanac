@@ -8,6 +8,29 @@ ns.ActiveTabIndex = 2
 
 local TEX_DIR = "Interface\\AddOns\\WanderersAlmanac\\Textures\\"
 
+-- The book is designed at 1180x760.  0.75 keeps the two-page spread readable
+-- while leaving the rest of the screen usable.
+local DEFAULT_UI_SCALE = 0.75
+local MIN_UI_SCALE = 0.50
+local MAX_UI_SCALE = 1.00
+
+function ns.GetUIScale()
+    local saved = WanderersAlmanacDB and WanderersAlmanacDB.settings
+        and WanderersAlmanacDB.settings.uiScale
+    local scale = tonumber(saved) or DEFAULT_UI_SCALE
+    return math.max(MIN_UI_SCALE, math.min(MAX_UI_SCALE, scale))
+end
+
+function ns.SetUIScale(value)
+    local scale = math.max(MIN_UI_SCALE, math.min(MAX_UI_SCALE, tonumber(value) or DEFAULT_UI_SCALE))
+    if WanderersAlmanacDB then
+        WanderersAlmanacDB.settings = WanderersAlmanacDB.settings or {}
+        WanderersAlmanacDB.settings.uiScale = scale
+    end
+    if ns.MainFrame then ns.MainFrame:SetScale(scale) end
+    return scale
+end
+
 -- Fixed clickable ribbon coordinates (in 1180x760 frame) strictly confined to each painted bottom-left ribbon
 local TAB_DEFS = {
     { name = "Groups",   x = 138, y = -611, w = 61, h = 114, notch = 22 },
@@ -180,8 +203,10 @@ end
 local popupMenu = nil
 local function GetPopupMenu()
     if popupMenu then return popupMenu end
-    local m = CreateFrame("Frame", "WanderersAlmanacPopupMenu", UIParent)
-    m:SetFrameStrata("DIALOG")
+    -- Parented to the book so it inherits its scale and fullscreen strata;
+    -- otherwise a scaled-down book would pop full-size menus underneath it.
+    local m = CreateFrame("Frame", "WanderersAlmanacPopupMenu", ns.MainFrame or UIParent)
+    m:SetFrameStrata("FULLSCREEN")
     m:SetClampedToScreen(true)
     m:EnableMouse(true)
     m:SetBackdrop({
@@ -363,6 +388,11 @@ function ns.BuildMainFrame()
     local f = CreateFrame("Frame", "WanderersAlmanacMainFrame", UIParent)
     f:SetSize(1180, 760)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
+    -- Sit above normal UI the way the world map does, so the book is not
+    -- sliced up by action bars and other frames while it is open.
+    f:SetFrameStrata("FULLSCREEN")
+    f:SetFrameLevel(100)
+    f:SetScale(ns.GetUIScale())
     f:SetMovable(true)
     f:EnableMouse(true)
     f:SetClampedToScreen(true)

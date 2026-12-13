@@ -347,7 +347,9 @@ local function EnsureDB()
         autoLogParty = true,
         autoLogMilestones = true,
         minimapAngle = 215,
+        uiScale = 0.75,
     }
+    WanderersAlmanacDB.settings.uiScale = WanderersAlmanacDB.settings.uiScale or 0.75
 
     WanderersAlmanacCharDB = WanderersAlmanacCharDB or {}
     WanderersAlmanacCharDB.scrapbook = WanderersAlmanacCharDB.scrapbook or {}
@@ -792,6 +794,22 @@ SLASH_WANDERERSALMANAC1 = "/almanac"
 SLASH_WANDERERSALMANAC2 = "/wanderer"
 SlashCmdList["WANDERERSALMANAC"] = function(msg)
     local trimmed = strtrim(msg or "")
+    local lowerMsg = string.lower(trimmed)
+
+    -- /almanac scale [0.5-1.0] - resize the book without touching UI scale.
+    if lowerMsg == "scale" then
+        print(string.format("|cfff59e0bWanderer's Almanac:|r Book scale is %d%%. Use /almanac scale 0.75 to change it (50%%-100%%).",
+            math.floor(ns.GetUIScale() * 100 + 0.5)))
+        return
+    end
+    local scaleArg = string.match(trimmed, "^[sS][cC][aA][lL][eE]%s+([%d%.]+)%s*$")
+    if scaleArg then
+        local applied = ns.SetUIScale(tonumber(scaleArg))
+        print(string.format("|cfff59e0bWanderer's Almanac:|r Book scale set to %d%%.",
+            math.floor(applied * 100 + 0.5)))
+        return
+    end
+
     local pinTitle = string.match(trimmed, "^[pP][iI][nN]%s+(.+)$")
     if pinTitle and pinTitle ~= "" then
         local zone = ns.GetSafeZoneText()
@@ -816,6 +834,7 @@ SlashCmdList["WANDERERSALMANAC"] = function(msg)
         print("  /almanac  or  /wanderer  - Open or close your pocket book")
         print("  /almanac pin <title>     - Pin current zone, map coords & party to Journal")
         print("  /almanac log             - Summarize & record your current zone session now")
+        print("  /almanac scale <0.5-1>   - Resize the book (default 0.75)")
         return
     end
     if ns.ToggleJournal then ns.ToggleJournal() end
