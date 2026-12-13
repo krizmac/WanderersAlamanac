@@ -1,0 +1,496 @@
+-- Wanderer's Almanac Tab_PlayerJournal.lua (2-Page Book Layout: Players)
+local addonName, ns = ...
+
+local QUICK_NOTE_TAGS = {
+    "Smooth clear",
+    "Great tanking",
+    "Clutch heals",
+    "Helpful & chill",
+    "Left mid-run",
+}
+
+local WOW_CLASSES = {
+    "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST",
+    "DEATHKNIGHT", "SHAMAN", "MAGE", "WARLOCK", "DRUID",
+}
+
+local WOW_RACES = {
+    { label = "Human",     value = "Human" },
+    { label = "Dwarf",     value = "Dwarf" },
+    { label = "Night Elf", value = "NightElf" },
+    { label = "Gnome",     value = "Gnome" },
+    { label = "Draenei",   value = "Draenei" },
+    { label = "Orc",       value = "Orc" },
+    { label = "Undead",    value = "Scourge" },
+    { label = "Tauren",    value = "Tauren" },
+    { label = "Troll",     value = "Troll" },
+    { label = "Blood Elf", value = "BloodElf" },
+}
+
+function ns.BuildJournalTab(leftPage, rightPage)
+    local selectedPlayerKey = nil
+    local standingFilter = "All"
+    local sortMode = "Recent"
+    local manualFormOpen = false
+    local newPlayerClass = "SHAMAN"
+    local newPlayerRace = "Human"
+
+    -- Right-Edge Square Parchment Index Tabs
+    local indexBtns = {}
+    local idxAnchorY = -18
+    for _, standName in ipairs({ "All", "Ally", "Reliable", "Friend", "Caution" }) do
+        local idxTab = CreateFrame("Button", nil, rightPage)
+        idxTab:SetSize(60, 22)
+        idxTab:SetPoint("TOPLEFT", ns.MainFrame, "TOPRIGHT", -6, idxAnchorY)
+        idxTab:SetBackdrop({
+            bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 8, edgeSize = 8,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 },
+        })
+        idxTab.txt = idxTab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        idxTab.txt:SetPoint("CENTER", idxTab, "CENTER", 0, 0)
+        idxTab.txt:SetShadowColor(0, 0, 0, 0)
+        idxTab.txt:SetShadowOffset(0, 0)
+        idxTab.txt:SetText(standName)
+        idxTab:SetScript("OnClick", function()
+            standingFilter = standName
+            leftPage:Refresh()
+        end)
+        indexBtns[standName] = idxTab
+        idxAnchorY = idxAnchorY - 26
+    end
+
+    local function SyncIndexTabs()
+        for k, btn in pairs(indexBtns) do
+            if k == standingFilter then
+                btn:SetBackdropColor(0.96, 0.91, 0.79, 1)
+                btn:SetBackdropBorderColor(0.55, 0.42, 0.25, 1)
+                btn.txt:SetTextColor(0.24, 0.14, 0.07)
+            else
+                btn:SetBackdropColor(0.84, 0.75, 0.57, 1)
+                btn:SetBackdropBorderColor(0.59, 0.47, 0.30, 1)
+                btn.txt:SetTextColor(0.36, 0.25, 0.15)
+            end
+        end
+    end
+
+    -- Left Page: PLAYERS Ledger
+    local headingL = ns.CreateInkHeading(leftPage, "Players")
+    headingL:SetPoint("TOPLEFT", leftPage, "TOPLEFT", 0, 0)
+
+    local countText = ns.CreateInkText(leftPage, "GameFontDisableSmall")
+    countText:SetTextColor(0.42, 0.31, 0.21)
+    countText:SetPoint("TOPRIGHT", leftPage, "TOPRIGHT", 0, -4)
+
+    local ruleL = ns.CreateInkRule(leftPage, 404)
+    ruleL:SetPoint("TOPLEFT", headingL, "BOTTOMLEFT", 0, -5)
+
+    local searchBox = ns.CreateBookInput(leftPage, 402, 22, "Search name, zone, or note...")
+    searchBox:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -7)
+    searchBox:HookScript("OnTextChanged", function()
+        if leftPage.Refresh then leftPage:Refresh() end
+    end)
+
+    local sortDrop = ns.CreateBookDropdown(leftPage, 132, 20, "Sort: Recent", {
+        { label = "Last Seen", value = "Recent" },
+        { label = "Most Grouped", value = "Grouped" },
+        { label = "Reputation", value = "Score" },
+        { label = "Name", value = "Name" },
+    }, function(val)
+        sortMode = val
+        leftPage:Refresh()
+    end)
+    sortDrop:SetPoint("TOPLEFT", searchBox, "BOTTOMLEFT", 0, -6)
+
+    local addTargetBtn = ns.CreateBookButton(leftPage, 130, 20, "+ Add Target", "parchment")
+    addTargetBtn:SetPoint("LEFT", sortDrop, "RIGHT", 4, 0)
+
+    local scanGroupBtn = ns.CreateBookButton(leftPage, 132, 20, "Scan Party/Raid", "parchment")
+    scanGroupBtn:SetPoint("LEFT", addTargetBtn, "RIGHT", 4, 0)
+
+    -- Always-Visible Add Player to Notebook Box
+    local manualForm = CreateFrame("Frame", nil, leftPage)
+    manualForm:SetSize(402, 60)
+    manualForm:SetPoint("TOPLEFT", sortDrop, "BOTTOMLEFT", 0, -6)
+    ns.StyleParchmentCard(manualForm, 0.98)
+
+    local newNameBox = ns.CreateBookInput(manualForm, 162, 22, "Type player name...")
+    newNameBox:SetPoint("TOPLEFT", manualForm, "TOPLEFT", 6, -6)
+
+    local newRaceDrop = ns.CreateBookDropdown(manualForm, 108, 22, "Human", WOW_RACES, function(val)
+        newPlayerRace = val
+    end)
+    newRaceDrop:SetPoint("LEFT", newNameBox, "RIGHT", 4, 0)
+
+    local newClassDrop = ns.CreateBookDropdown(manualForm, 112, 22, newPlayerClass, WOW_CLASSES, function(val)
+        newPlayerClass = val
+    end)
+    newClassDrop:SetPoint("LEFT", newRaceDrop, "RIGHT", 4, 0)
+
+    local newZoneBox = ns.CreateBookInput(manualForm, 304, 22, "Where you met (zone or dungeon)")
+    newZoneBox:SetPoint("TOPLEFT", newNameBox, "BOTTOMLEFT", 0, -6)
+    newZoneBox:SetText(ns.GetSafeZoneText())
+
+    local saveNewBtn = ns.CreateBookButton(manualForm, 80, 22, "+ Add", "crimson")
+    saveNewBtn:SetPoint("LEFT", newZoneBox, "RIGHT", 6, 0)
+
+    local compLabel = ns.CreateInkText(leftPage, "GameFontDisableSmall")
+    compLabel:SetTextColor(0.48, 0.37, 0.24)
+    compLabel:SetPoint("TOPLEFT", manualForm, "BOTTOMLEFT", 0, -7)
+    compLabel:SetText("RECENT COMPANIONS")
+
+    local playerScroll, playerContent = ns.CreateScrollList(leftPage, 404, 308)
+    playerScroll:SetPoint("TOPLEFT", compLabel, "BOTTOMLEFT", 0, -5)
+
+    local function SubmitNewPlayer()
+        local n = strtrim(newNameBox:GetText() or "")
+        if n == "" then
+            newNameBox:SetFocus()
+            return
+        end
+        local z = strtrim(newZoneBox:GetText() or "")
+        if z == "" or z == "Azeroth" then z = ns.GetSafeZoneText() end
+        ns.RecordPlayerByName(n, newPlayerClass, 80, z, "Added manually in " .. z, newPlayerRace, 2)
+        selectedPlayerKey = n
+        newNameBox:SetText("")
+        newNameBox:ClearFocus()
+        newZoneBox:ClearFocus()
+        leftPage:Refresh()
+    end
+
+    saveNewBtn:SetScript("OnClick", SubmitNewPlayer)
+    newNameBox:SetScript("OnEnterPressed", SubmitNewPlayer)
+    newZoneBox:SetScript("OnEnterPressed", SubmitNewPlayer)
+
+    -- Right Page: Companion Dossier, Race Medallion, Rep +/- Score, Whisper, +1 Run, & Quick Stamps
+    local medallion = ns.CreateRaceMedallion(rightPage, 42)
+    medallion:SetPoint("TOPLEFT", rightPage, "TOPLEFT", -2, 2)
+    medallion:SetRace("Human")
+
+    local detailHeader = ns.CreateInkText(rightPage, "GameFontNormal")
+    detailHeader:SetTextColor(0.17, 0.11, 0.06)
+    detailHeader:SetPoint("TOPLEFT", medallion, "TOPRIGHT", 6, -5)
+    detailHeader:SetSize(224, 14)
+    detailHeader:SetJustifyH("LEFT")
+
+    local detailMeta = ns.CreateInkText(rightPage, "GameFontHighlightSmall")
+    detailMeta:SetPoint("TOPLEFT", detailHeader, "BOTTOMLEFT", 0, -5)
+    detailMeta:SetSize(166, 12)
+    detailMeta:SetJustifyH("LEFT")
+
+    local forgetBtn = ns.CreateBookButton(rightPage, 46, 20, "Forget", "soft")
+    forgetBtn:SetPoint("TOPRIGHT", rightPage, "TOPRIGHT", 0, 0)
+
+    local standingDrop = ns.CreateBookDropdown(rightPage, 74, 20, "Ally", { "Ally", "Reliable", "Friend", "Caution" }, function(val)
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        if not entry then return end
+        entry.standing = val
+        leftPage:Refresh()
+    end)
+    standingDrop:SetPoint("RIGHT", forgetBtn, "LEFT", -4, 0)
+
+    local addRunBtn = ns.CreateBookButton(rightPage, 54, 18, "+1 Run", "purple")
+    addRunBtn:SetPoint("TOPRIGHT", forgetBtn, "BOTTOMRIGHT", 0, -4)
+
+    local whisperBtn = ns.CreateBookButton(rightPage, 54, 18, "Whisper", "parchment")
+    whisperBtn:SetPoint("RIGHT", addRunBtn, "LEFT", -4, 0)
+
+    local scorePlusBtn = ns.CreateBookButton(rightPage, 18, 18, "+", "parchment")
+    scorePlusBtn:SetPoint("RIGHT", whisperBtn, "LEFT", -6, 0)
+
+    local scoreText = ns.CreateInkText(rightPage, "GameFontNormalSmall")
+    scoreText:SetPoint("RIGHT", scorePlusBtn, "LEFT", -3, 0)
+    scoreText:SetText("+0")
+
+    local scoreMinusBtn = ns.CreateBookButton(rightPage, 18, 18, "-", "parchment")
+    scoreMinusBtn:SetPoint("RIGHT", scoreText, "LEFT", -3, 0)
+
+    local repLabel = ns.CreateInkText(rightPage, "GameFontDisableSmall")
+    repLabel:SetTextColor(0.45, 0.34, 0.22)
+    repLabel:SetPoint("RIGHT", scoreMinusBtn, "LEFT", -3, 0)
+    repLabel:SetText("Rep:")
+
+    local function ShowRepTooltip(owner)
+        GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+        GameTooltip:AddLine("Reputation Score", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Click + or - to rate how reliable this player was.", 1, 1, 1, true)
+        GameTooltip:AddLine("Used when sorting your notebook by Reputation.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end
+    for _, btn in ipairs({ scoreMinusBtn, scorePlusBtn }) do
+        btn:SetScript("OnEnter", function(self) ShowRepTooltip(self) end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+
+    local summaryBand = CreateFrame("Frame", nil, rightPage)
+    summaryBand:SetSize(402, 26)
+    summaryBand:SetPoint("TOPLEFT", medallion, "BOTTOMLEFT", 2, -10)
+    local bandBg = summaryBand:CreateTexture(nil, "BACKGROUND")
+    bandBg:SetAllPoints()
+    bandBg:SetTexture("Interface\\AddOns\\WanderersAlmanac\\Textures\\CardParchment")
+    bandBg:SetVertexColor(0.94, 0.89, 0.78, 0.92)
+    local bandRuleT = ns.CreateInkRule(summaryBand, 402)
+    bandRuleT:SetPoint("TOP", summaryBand, "TOP", 0, 0)
+    local bandRuleB = ns.CreateInkRule(summaryBand, 402)
+    bandRuleB:SetPoint("BOTTOM", summaryBand, "BOTTOM", 0, 0)
+    local bandText = ns.CreateInkText(summaryBand, "GameFontHighlightSmall")
+    bandText:SetPoint("CENTER", summaryBand, "CENTER", 0, 0)
+    bandText:SetWidth(388)
+
+    local noteInput = ns.CreateBookInput(rightPage, 324, 22, "Inscribe a note about this player...")
+    noteInput:SetPoint("TOPLEFT", summaryBand, "BOTTOMLEFT", 0, -8)
+
+    local addNoteBtn = ns.CreateBookButton(rightPage, 72, 22, "+ Add", "crimson")
+    addNoteBtn:SetPoint("LEFT", noteInput, "RIGHT", 6, 0)
+
+    -- Quick Note Stamp Buttons
+    local tagAnchor = nil
+    local tagRowTop = nil
+    for idx, tagText in ipairs(QUICK_NOTE_TAGS) do
+        local w = idx <= 3 and 128 or 132
+        local tBtn = ns.CreateBookButton(rightPage, w, 18, "+ " .. tagText, "soft")
+        if idx == 1 then
+            tBtn:SetPoint("TOPLEFT", noteInput, "BOTTOMLEFT", 0, -6)
+            tagRowTop = tBtn
+            tagAnchor = tBtn
+        elseif idx == 4 then
+            tBtn:SetPoint("TOPLEFT", tagRowTop, "BOTTOMLEFT", 0, -3)
+            tagAnchor = tBtn
+        else
+            tBtn:SetPoint("LEFT", tagAnchor, "RIGHT", 4, 0)
+            tagAnchor = tBtn
+        end
+        tBtn:SetScript("OnClick", function()
+            local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+            if not entry then return end
+            table.insert(entry.notes, 1, {
+                id = tostring(time()) .. "_" .. math.random(100, 999),
+                text = tagText .. " (" .. (entry.lastZone or "Azeroth") .. ")",
+                createdAt = date("%Y-%m-%d %H:%M"),
+            })
+            leftPage:Refresh()
+        end)
+    end
+
+    local notesTitle = ns.CreateInkText(rightPage, "GameFontNormalSmall")
+    notesTitle:SetTextColor(0.45, 0.11, 0.09)
+    notesTitle:SetPoint("TOPLEFT", tagRowTop, "BOTTOMLEFT", 0, -28)
+    notesTitle:SetText("FIELD NOTES & ENCOUNTERS")
+
+    local noteScroll, noteContent = ns.CreateScrollList(rightPage, 404, 294)
+    noteScroll:SetPoint("TOPLEFT", notesTitle, "BOTTOMLEFT", 0, -6)
+
+    local playerRows = {}
+    local noteRows = {}
+
+    local function RefreshDetails()
+        for _, r in ipairs(noteRows) do r:Hide() end
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        if not entry then
+            medallion:SetRace("Human", 2)
+            detailHeader:SetText("SELECT PLAYER")
+            detailHeader:SetTextColor(0.17, 0.11, 0.06)
+            detailMeta:SetText("Pick or add a player.")
+            bandText:SetText("")
+            scoreText:SetText("+0")
+            return
+        end
+
+        medallion:SetRace(entry.race, entry.sex)
+        local rgb = (ns.ClassInkColors and ns.ClassInkColors[entry.class or "WARRIOR"]) or { 0.17, 0.11, 0.06 }
+        detailHeader:SetTextColor(rgb[1], rgb[2], rgb[3])
+        detailHeader:SetText(string.upper(entry.name))
+        local raceLabel = (ns.RaceDisplayNames and ns.RaceDisplayNames[entry.race or ""]) or ""
+        local racePrefix = raceLabel ~= "" and (raceLabel .. " ") or ""
+        detailMeta:SetText(string.format("Lv %d %s%s · %dx",
+            entry.level or 80, racePrefix, entry.class or "", entry.timesGrouped or 1))
+        standingDrop:SetText(entry.standing or "Ally")
+        local sc = entry.score or 0
+        scoreText:SetText((sc >= 0 and "+" or "") .. tostring(sc))
+
+        local latest = entry.notes and entry.notes[1]
+        bandText:SetText(latest and latest.text or ("Last seen in " .. (entry.lastZone or "Azeroth")))
+
+        local y = -2
+        for idx, noteObj in ipairs(entry.notes or {}) do
+            local nr = noteRows[idx]
+            if not nr then
+                nr = CreateFrame("Frame", nil, noteContent)
+                nr:SetSize(374, 42)
+                ns.StyleParchmentCard(nr, 0.90)
+
+                nr.txt = ns.CreateInkText(nr, "GameFontHighlightSmall")
+                nr.txt:SetPoint("TOPLEFT", nr, "TOPLEFT", 8, -6)
+                nr.txt:SetSize(306, 22)
+                nr.txt:SetJustifyH("LEFT")
+
+                nr.dateTxt = ns.CreateInkText(nr, "GameFontDisableSmall")
+                nr.dateTxt:SetTextColor(0.45, 0.34, 0.22)
+                nr.dateTxt:SetPoint("BOTTOMLEFT", nr, "BOTTOMLEFT", 8, 5)
+
+                nr.delBtn = ns.CreateBookButton(nr, 48, 18, "Remove", "soft")
+                nr.delBtn:SetPoint("RIGHT", nr, "RIGHT", -6, 0)
+
+                noteRows[idx] = nr
+            end
+            nr:SetPoint("TOPLEFT", noteContent, "TOPLEFT", 0, y)
+            nr.txt:SetText("|cff741b18*|r " .. (noteObj.text or ""))
+            nr.dateTxt:SetText(noteObj.createdAt or "")
+            nr.delBtn:SetScript("OnClick", function()
+                table.remove(entry.notes, idx)
+                RefreshDetails()
+            end)
+            nr:Show()
+            y = y - 47
+        end
+        noteContent:SetHeight(math.max(294, math.abs(y) + 10))
+    end
+
+    scorePlusBtn:SetScript("OnClick", function()
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        if not entry then return end
+        entry.score = (entry.score or 0) + 1
+        RefreshDetails()
+        leftPage:Refresh()
+    end)
+
+    scoreMinusBtn:SetScript("OnClick", function()
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        if not entry then return end
+        entry.score = (entry.score or 0) - 1
+        RefreshDetails()
+        leftPage:Refresh()
+    end)
+
+    whisperBtn:SetScript("OnClick", function()
+        if selectedPlayerKey then ChatFrame_SendTell(selectedPlayerKey) end
+    end)
+
+    addRunBtn:SetScript("OnClick", function()
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        if not entry then return end
+        entry.timesGrouped = (entry.timesGrouped or 1) + 1
+        entry.lastGroupedAt = date("%Y-%m-%d %H:%M")
+        RefreshDetails()
+        leftPage:Refresh()
+    end)
+
+    forgetBtn:SetScript("OnClick", function()
+        if selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey] then
+            WanderersAlmanacDB.journal[selectedPlayerKey] = nil
+            selectedPlayerKey = nil
+            leftPage:Refresh()
+        end
+    end)
+
+    addNoteBtn:SetScript("OnClick", function()
+        local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
+        local txt = strtrim(noteInput:GetText() or "")
+        if not entry or txt == "" then return end
+        table.insert(entry.notes, 1, {
+            id = tostring(time()) .. "_" .. math.random(100, 999),
+            text = txt,
+            createdAt = date("%Y-%m-%d %H:%M"),
+        })
+        noteInput:SetText("")
+        RefreshDetails()
+    end)
+
+    addTargetBtn:SetScript("OnClick", function()
+        if UnitExists("target") and UnitIsPlayer("target") then
+            ns.RecordGroupedUnit("target")
+            local name, realm = UnitName("target")
+            if name then
+                selectedPlayerKey = (realm and realm ~= "") and (name .. "-" .. realm) or name
+            end
+            leftPage:Refresh()
+        else
+            print("|cfff59e0bWanderer's Almanac:|r Target a player to record them.")
+        end
+    end)
+
+    scanGroupBtn:SetScript("OnClick", function()
+        ns.ScanCurrentGroup()
+        leftPage:Refresh()
+    end)
+
+    function leftPage:Refresh()
+        SyncIndexTabs()
+        for _, r in ipairs(playerRows) do r:Hide() end
+        local query = string.lower(strtrim(searchBox:GetText() or ""))
+        local sorted = {}
+        local totalCount = 0
+        for _, entry in pairs(WanderersAlmanacDB and WanderersAlmanacDB.journal or {}) do
+            totalCount = totalCount + 1
+            local matchStand = (standingFilter == "All") or ((entry.standing or "Ally") == standingFilter)
+            local matchQuery = (query == "")
+                or string.find(string.lower(entry.name or ""), query, 1, true)
+                or string.find(string.lower(entry.lastZone or ""), query, 1, true)
+            if matchStand and matchQuery then
+                table.insert(sorted, entry)
+            end
+        end
+
+        table.sort(sorted, function(a, b)
+            if sortMode == "Grouped" then
+                return (a.timesGrouped or 1) > (b.timesGrouped or 1)
+            elseif sortMode == "Score" then
+                return (a.score or 0) > (b.score or 0)
+            elseif sortMode == "Name" then
+                return (a.name or "") < (b.name or "")
+            end
+            return (a.lastGroupedAt or "") > (b.lastGroupedAt or "")
+        end)
+
+        countText:SetText(string.format("%d in the almanac", totalCount))
+        local journal = WanderersAlmanacDB and WanderersAlmanacDB.journal
+        if (not selectedPlayerKey or not (journal and journal[selectedPlayerKey])) and sorted[1] then
+            selectedPlayerKey = sorted[1].name
+        end
+
+        local y = -2
+        for i, entry in ipairs(sorted) do
+            local row = playerRows[i]
+            if not row then
+                row = CreateFrame("Button", nil, playerContent)
+                row:SetSize(374, 40)
+                ns.StyleParchmentCard(row, 0.90)
+
+                row.med = ns.CreateRaceMedallion(row, 30)
+                row.med:SetPoint("LEFT", row, "LEFT", 5, 0)
+
+                row.title = ns.CreateInkText(row, "GameFontNormalSmall")
+                row.title:SetPoint("TOPLEFT", row.med, "TOPRIGHT", 6, -2)
+
+                row.sub = ns.CreateInkText(row, "GameFontDisableSmall")
+                row.sub:SetTextColor(0.45, 0.34, 0.22)
+                row.sub:SetPoint("BOTTOMLEFT", row.med, "BOTTOMRIGHT", 6, 2)
+
+                row.right = ns.CreateInkText(row, "GameFontDisableSmall")
+                row.right:SetTextColor(0.42, 0.31, 0.21)
+                row.right:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                row.right:SetJustifyH("RIGHT")
+
+                playerRows[i] = row
+            end
+            row:SetPoint("TOPLEFT", playerContent, "TOPLEFT", 0, y)
+            local isSel = (entry.name == selectedPlayerKey)
+            row:SetBackdropColor(isSel and 0.87 or 0.96, isSel and 0.79 or 0.92, isSel and 0.62 or 0.82, 0.96)
+            row.med:SetRace(entry.race, entry.sex)
+            local sc = entry.score or 0
+            local scStr = (sc >= 0 and "+" or "") .. tostring(sc)
+            row.title:SetText(ns.FormatInkClassName(entry.name, entry.class))
+            row.sub:SetText(string.format("%s · %dx", entry.lastZone or "Azeroth", entry.timesGrouped or 1))
+            row.right:SetText(string.format("%s (%s)\n%d notes", entry.standing or "Ally", scStr, #(entry.notes or {})))
+            row:SetScript("OnClick", function()
+                selectedPlayerKey = entry.name
+                leftPage:Refresh()
+            end)
+            row:Show()
+            y = y - 45
+        end
+        playerContent:SetHeight(math.max(384, math.abs(y) + 10))
+        RefreshDetails()
+    end
+end
