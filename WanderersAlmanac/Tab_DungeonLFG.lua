@@ -43,23 +43,43 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     dLbl:SetPoint("TOPLEFT", subL, "BOTTOMLEFT", 0, -12)
     dLbl:SetText("INSTANCE OR RAID")
 
+    local hcBracketTxt = ns.CreateInkText(leftPage, "GameFontDisableSmall")
+    hcBracketTxt:SetWidth(402)
+    hcBracketTxt:SetJustifyH("LEFT")
+
+    local function UpdateHCBracket()
+        if not ns.EvaluateDungeonSafety then return end
+        local myLvl = UnitLevel("player") or 0
+        local _, statusLbl, colHex, minS, maxS = ns.EvaluateDungeonSafety(selectedDungeon, myLvl, selectedDiff)
+        if minS then
+            local rangeStr = (minS == maxS) and ("Lv " .. minS) or string.format("Lv %d-%d", minS, maxS)
+            hcBracketTxt:SetText(string.format("HC Safe Bracket: %s  ·  Your Lv %d: |c%s%s|r", rangeStr, myLvl, colHex, statusLbl))
+        else
+            hcBracketTxt:SetText("HC Safe Bracket: --")
+        end
+    end
+
     local dungeonDrop = ns.CreateBookDropdown(leftPage, 402, 24, selectedDungeon, WOTLK_DUNGEONS, function(val)
         selectedDungeon = val
+        UpdateHCBracket()
     end)
     dungeonDrop:SetPoint("TOPLEFT", dLbl, "BOTTOMLEFT", 0, -4)
+    hcBracketTxt:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 2, -4)
+    UpdateHCBracket()
 
     local diffLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
     diffLbl:SetTextColor(0.36, 0.27, 0.17)
-    diffLbl:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 0, -10)
+    diffLbl:SetPoint("TOPLEFT", hcBracketTxt, "BOTTOMLEFT", -2, -6)
     diffLbl:SetText("DIFFICULTY")
 
     local typeLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
     typeLbl:SetTextColor(0.36, 0.27, 0.17)
-    typeLbl:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 206, -10)
+    typeLbl:SetPoint("TOPLEFT", hcBracketTxt, "BOTTOMLEFT", 204, -6)
     typeLbl:SetText("NOTICE TYPE")
 
     local diffDrop = ns.CreateBookDropdown(leftPage, 194, 24, selectedDiff, { "Normal", "Heroic", "10-Man", "25-Man" }, function(val)
         selectedDiff = val
+        UpdateHCBracket()
     end)
     diffDrop:SetPoint("TOPLEFT", diffLbl, "BOTTOMLEFT", 0, -4)
 
@@ -116,6 +136,11 @@ function ns.BuildDungeonTab(leftPage, rightPage)
 
     local guildBtn = ns.CreateBookButton(leftPage, 98, 26, "Post /Guild", "soft")
     guildBtn:SetPoint("LEFT", syncBtn, "RIGHT", 6, 0)
+
+    local readinessCard = ns.CreatePrePullReadinessCard and ns.CreatePrePullReadinessCard(leftPage, 402) or nil
+    if readinessCard then
+        readinessCard:SetPoint("TOPLEFT", postBtn, "BOTTOMLEFT", 0, -12)
+    end
 
     -- Right Page: Active Calls + Search + Type/Role Filters
     local headingR = ns.CreateInkHeading(rightPage, "Active Calls")
@@ -290,6 +315,8 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     end
 
     function leftPage:Refresh()
+        UpdateHCBracket()
+        if readinessCard and readinessCard.RefreshReadiness then readinessCard:RefreshReadiness() end
         if ns.GetSyncStatusText then subTag:SetText(ns.GetSyncStatusText()) end
         UpdateMyRoleLabel()
         for _, r in ipairs(rows) do r:Hide() end
@@ -391,11 +418,20 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                     end
                 end
                 local lvlStr = (ns.FormatPlayerLevel and ns.FormatPlayerLevel(authorLvl)) or (authorLvl > 0 and ("Lv " .. authorLvl) or "Lv ?")
-                row.meta:SetText(string.format("%s · %s · %s",
+                local trustTag = (not item.isOwn and ns.GetPlayerTrustBadge) and ns.GetPlayerTrustBadge(item.author) or ""
+                local trustBit = (trustTag ~= "") and (" " .. trustTag) or ""
+                row.meta:SetText(string.format("%s%s · %s · %s",
                     ns.FormatInkClassName(item.author, item.authorClass),
+                    trustBit,
                     lvlStr,
                     item.source or "Addon"))
                 local roleText = "Needs " .. ns.FormatRoleIcons(item.rolesText)
+                if ns.EvaluateDungeonSafety then
+                    local st, stLbl, stCol = ns.EvaluateDungeonSafety(item.dungeon, UnitLevel("player"), item.difficulty)
+                    if st ~= "UNKNOWN" then
+                        roleText = roleText .. string.format(" · |c%s%s|r", stCol, stLbl)
+                    end
+                end
                 local askedCount = (ns.GetInterestCount and ns.GetInterestCount(item)) or 0
                 if item.isOwn and askedCount > 0 then
                     roleText = roleText .. " · " .. askedCount .. " asked"
@@ -421,7 +457,17 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                             byName[p.name] = p
                             local lbl = p.name
                             if p.role and p.role ~= "" then lbl = lbl .. " · " .. p.role end
-                            if p.level and p.level > 0 then lbl = lbl .. " · Lv " .. p.level end
+                            if p.level and p.level > 0 then
+                                lbl = lbl .. " · Lv " .. p.level
+                                if ns.EvaluateDungeonSafety then
+                                    local st, stLbl, stCol = ns.EvaluateDungeonSafety(item.dungeon, p.level, item.difficulty)
+                                    if st ~= "UNKNOWN" then
+                                        lbl = lbl .. string.format(" |c%s%s|r", stCol, stLbl)
+                                    end
+                                end
+                            end
+                            local tb = ns.GetPlayerTrustBadge and ns.GetPlayerTrustBadge(p.name) or ""
+                            if tb ~= "" then lbl = lbl .. " " .. tb end
                             table.insert(menu, { label = lbl, value = p.name })
                         end
                         ns.OpenBookMenu(row.asked, menu, function(name)

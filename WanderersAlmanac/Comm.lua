@@ -489,6 +489,50 @@ function ns.QueryPlayerProfile(name, direct)
 end
 
 -- ---------------------------------------------------------------------------
+-- Shared Guild Peer Ratings (R / RQ over silent GUILD / PARTY / RAID / WHISPER)
+-- ---------------------------------------------------------------------------
+local lastRatingBroadcastAt = {}
+local lastRatingQueryAt = {}
+
+function ns.BroadcastPlayerRating(targetName, standing, score, note)
+    local hc = ns.GetHCSettings and ns.GetHCSettings()
+    if hc and not hc.shareRatings then return false end
+    local shortTarget = (ns.ShortPlayerName and ns.ShortPlayerName(targetName)) or SanitizeField(targetName, 24)
+    if shortTarget == "" then return false end
+    local key = string.lower(shortTarget)
+    local now = GetTime()
+    if lastRatingBroadcastAt[key] and (now - lastRatingBroadcastAt[key]) < 5 then return false end
+    lastRatingBroadcastAt[key] = now
+
+    local payload = table.concat({
+        "R",
+        SanitizeField(shortTarget, 24),
+        SanitizeField(standing or "Ally", 12),
+        tostring(tonumber(score) or 0),
+        SanitizeField(note or "", 64),
+        tostring(time()),
+    }, WIRE_DELIM)
+    Broadcast(payload)
+    return true
+end
+
+function ns.QueryPeerRatings(targetName)
+    local shortTarget = (ns.ShortPlayerName and ns.ShortPlayerName(targetName)) or SanitizeField(targetName, 24)
+    if shortTarget == "" then return false end
+    local key = string.lower(shortTarget)
+    local now = GetTime()
+    if lastRatingQueryAt[key] and (now - lastRatingQueryAt[key]) < 60 then return false end
+    lastRatingQueryAt[key] = now
+
+    local payload = table.concat({
+        "RQ",
+        SanitizeField(shortTarget, 24),
+    }, WIRE_DELIM)
+    Broadcast(payload)
+    return true
+end
+
+-- ---------------------------------------------------------------------------
 -- Public broadcasts
 -- ---------------------------------------------------------------------------
 
@@ -662,6 +706,37 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
         if sender ~= author and sender ~= me then return end
         RemoveWorldByAuthorAndId(author or sender, id)
         ScheduleRefresh()
+        return
+    elseif kind == "R" then
+        -- Envelope-authenticated guild/party peer rating: 1 vote per sender
+        local rater = ns.ShortPlayerName and ns.ShortPlayerName(sender) or sender
+        local myShort = ns.ShortPlayerName and ns.ShortPlayerName(me) or me
+        if not rater or rater == "" or string.lower(rater) == string.lower(myShort or "") then return end
+        local targetName, standing, score, note, ts = f1, f2, f3, f4, f5
+        if targetName and targetName ~= "" and ns.RecordPeerRating then
+            if ns.RecordPeerRating(targetName, rater, standing, tonumber(score) or 0, note or "", tonumber(ts) or time()) then
+                ScheduleRefresh()
+            end
+        end
+        return
+    elseif kind == "RQ" then
+        local hc = ns.GetHCSettings and ns.GetHCSettings()
+        if hc and not hc.shareRatings then return end
+        local targetName = f1
+        if not targetName or targetName == "" or not sender or sender == "" or sender == me then return end
+        local entry = ns.FindJournalEntry and ns.FindJournalEntry(targetName)
+        if entry and (entry.hasBeenRated or (entry.standing and entry.standing ~= "Ally") or (entry.score and entry.score ~= 0)) then
+            local latestNote = (entry.notes and entry.notes[1] and entry.notes[1].text) or ""
+            local reply = table.concat({
+                "R",
+                SanitizeField(entry.name or targetName, 24),
+                SanitizeField(entry.standing or "Ally", 12),
+                tostring(tonumber(entry.score) or 0),
+                SanitizeField(latestNote, 64),
+                tostring(time()),
+            }, WIRE_DELIM)
+            Whisper(sender, reply, 0.3 + math.random() * 0.8)
+        end
         return
     elseif kind == "J" then
         -- Structured "I want in" ping.  Only the listing author acts on it, so a

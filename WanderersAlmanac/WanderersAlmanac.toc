@@ -1,8 +1,8 @@
 ## Interface: 30300
 ## Title: Wanderer's Almanac
-## Notes: Leather-bound Dungeon LFG, Open-World Groups, Player Journal, and Adventure Scrapbook
+## Notes: Hardcore Dungeon LFG, Open-World Groups, Guild Peer Ratings, Pre-Pull Readiness, and Best Moments Journal
 ## Author: Wayfarer
-## Version: 1.5.1
+## Version: 1.6.0
 ## SavedVariables: WanderersAlmanacDB
 ## SavedVariablesPerCharacter: WanderersAlmanacCharDB
 

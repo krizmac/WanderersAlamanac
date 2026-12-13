@@ -122,6 +122,11 @@ function ns.BuildWorldTab(leftPage, rightPage)
     local guildBtn = ns.CreateBookButton(leftPage, 98, 26, "Post /Guild", "soft")
     guildBtn:SetPoint("LEFT", syncBtn, "RIGHT", 6, 0)
 
+    local readinessCard = ns.CreatePrePullReadinessCard and ns.CreatePrePullReadinessCard(leftPage, 402) or nil
+    if readinessCard then
+        readinessCard:SetPoint("TOPLEFT", postBtn, "BOTTOMLEFT", 0, -14)
+    end
+
     useQuestBtn:SetScript("OnClick", function()
         local sel = GetQuestLogSelection()
         local title = sel and sel > 0 and GetQuestLogTitle(sel)
@@ -251,6 +256,7 @@ function ns.BuildWorldTab(leftPage, rightPage)
     end
 
     function leftPage:Refresh()
+        if readinessCard and readinessCard.RefreshReadiness then readinessCard:RefreshReadiness() end
         if ns.GetSyncStatusText then subTag:SetText(ns.GetSyncStatusText()) end
         local liveZone = ns.GetSafeZoneText()
         if (not selectedZone or selectedZone == "" or selectedZone == "Azeroth") and liveZone ~= "Azeroth" then
@@ -348,9 +354,12 @@ function ns.BuildWorldTab(leftPage, rightPage)
                     end
                 end
                 local lvlStr = (ns.FormatPlayerLevel and ns.FormatPlayerLevel(authorLvl)) or (authorLvl > 0 and ("Lv " .. authorLvl) or "Lv ?")
-                row.meta:SetText(string.format("%s · %s · %s · %s",
+                local trustTag = (not item.isOwn and ns.GetPlayerTrustBadge) and ns.GetPlayerTrustBadge(item.author) or ""
+                local trustBit = (trustTag ~= "") and (" " .. trustTag) or ""
+                row.meta:SetText(string.format("%s · %s%s · %s · %s",
                     item.zone or "Azeroth",
                     ns.FormatInkClassName(item.author, item.authorClass),
+                    trustBit,
                     lvlStr,
                     item.source or "Addon"))
                 local askedCount = (ns.GetInterestCount and ns.GetInterestCount(item)) or 0
@@ -379,6 +388,8 @@ function ns.BuildWorldTab(leftPage, rightPage)
                             local lbl = p.name
                             if p.role and p.role ~= "" then lbl = lbl .. " · " .. p.role end
                             if p.level and p.level > 0 then lbl = lbl .. " · Lv " .. p.level end
+                            local tb = ns.GetPlayerTrustBadge and ns.GetPlayerTrustBadge(p.name) or ""
+                            if tb ~= "" then lbl = lbl .. " " .. tb end
                             table.insert(menu, { label = lbl, value = p.name })
                         end
                         ns.OpenBookMenu(row.asked, menu, function(name)

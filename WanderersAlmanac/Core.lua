@@ -1,6 +1,6 @@
 -- Wanderer's Almanac Core.lua (World of Warcraft 3.3.5a / Interface 30300)
 local addonName, ns = ...
-ns.Version = "1.5.0"
+ns.Version = "1.6.0"
 ns.DungeonListings = ns.DungeonListings or {}
 ns.WorldListings = ns.WorldListings or {}
 
@@ -212,8 +212,8 @@ end
 
 function ns.FormatPlayerLevel(level)
     level = tonumber(level) or 0
-    if level <= 0 then return "?" end
-    return tostring(level)
+    if level <= 0 then return "Lv ?" end
+    return "Lv " .. tostring(level)
 end
 
 function ns.FindJournalEntry(name)
@@ -706,6 +706,7 @@ end
 local function EnsureDB()
     WanderersAlmanacDB = WanderersAlmanacDB or {}
     WanderersAlmanacDB.journal = WanderersAlmanacDB.journal or {}
+    WanderersAlmanacDB.peerRatings = WanderersAlmanacDB.peerRatings or {}
     WanderersAlmanacDB.settings = WanderersAlmanacDB.settings or {
         autoLogParty = true,
         autoLogMilestones = true,
@@ -713,12 +714,287 @@ local function EnsureDB()
         uiScale = 0.75,
     }
     WanderersAlmanacDB.settings.uiScale = WanderersAlmanacDB.settings.uiScale or 0.75
+    WanderersAlmanacDB.settings.hardcore = WanderersAlmanacDB.settings.hardcore or {}
+    local hc = WanderersAlmanacDB.settings.hardcore
+    if hc.shareRatings == nil then hc.shareRatings = true end
+    if hc.eliteScanner == nil then hc.eliteScanner = true end
+    if hc.closeCallLog == nil then hc.closeCallLog = true end
+    if hc.alertSound == nil then hc.alertSound = true end
 
     WanderersAlmanacCharDB = WanderersAlmanacCharDB or {}
     WanderersAlmanacCharDB.scrapbook = WanderersAlmanacCharDB.scrapbook or {}
     WanderersAlmanacCharDB.lastPost = WanderersAlmanacCharDB.lastPost or {}
     WanderersAlmanacCharDB.ownListings = WanderersAlmanacCharDB.ownListings or { dungeons = {}, world = {} }
     WanderersAlmanacCharDB.interests = WanderersAlmanacCharDB.interests or {}
+    WanderersAlmanacCharDB.hcStats = WanderersAlmanacCharDB.hcStats or {
+        closestCallPct = nil,
+        safeClears = 0,
+        selfFound = false,
+    }
+end
+
+-- ========== Hardcore Safety Engine: Dungeon Brackets, Readiness & Guild Peer Ratings ==========
+ns.DUNGEON_HC_LEVELS = {
+    ["Ragefire Chasm"]             = { minSafe = 15, maxSafe = 18, boss = 16 },
+    ["The Deadmines"]              = { minSafe = 19, maxSafe = 23, boss = 21 },
+    ["Wailing Caverns"]            = { minSafe = 19, maxSafe = 23, boss = 22 },
+    ["Shadowfang Keep"]            = { minSafe = 23, maxSafe = 27, boss = 26 },
+    ["Blackfathom Deeps"]          = { minSafe = 24, maxSafe = 28, boss = 27 },
+    ["The Stockade"]               = { minSafe = 25, maxSafe = 29, boss = 28 },
+    ["Gnomeregan"]                 = { minSafe = 30, maxSafe = 34, boss = 34 },
+    ["Razorfen Kraul"]             = { minSafe = 30, maxSafe = 34, boss = 33 },
+    ["Scarlet Monastery"]          = { minSafe = 33, maxSafe = 42, boss = 42 },
+    ["Razorfen Downs"]             = { minSafe = 38, maxSafe = 42, boss = 41 },
+    ["Uldaman"]                    = { minSafe = 42, maxSafe = 46, boss = 47 },
+    ["Zul'Farrak"]                 = { minSafe = 45, maxSafe = 49, boss = 48 },
+    ["Maraudon"]                   = { minSafe = 47, maxSafe = 52, boss = 51 },
+    ["Sunken Temple"]              = { minSafe = 51, maxSafe = 55, boss = 54 },
+    ["Blackrock Depths"]           = { minSafe = 54, maxSafe = 60, boss = 59 },
+    ["Stratholme"]                 = { minSafe = 58, maxSafe = 60, boss = 62 },
+    ["Scholomance"]                = { minSafe = 58, maxSafe = 60, boss = 62 },
+    ["Hellfire Ramparts"]          = { minSafe = 60, maxSafe = 63, boss = 62 },
+    ["The Blood Furnace"]          = { minSafe = 61, maxSafe = 64, boss = 63 },
+    ["The Slave Pens"]             = { minSafe = 62, maxSafe = 65, boss = 64 },
+    ["Mana-Tombs"]                 = { minSafe = 64, maxSafe = 67, boss = 66 },
+    ["Shadow Labyrinth"]           = { minSafe = 69, maxSafe = 72, boss = 72 },
+    ["Utgarde Keep"]               = { minSafe = 70, maxSafe = 73, boss = 72 },
+    ["The Nexus"]                  = { minSafe = 71, maxSafe = 74, boss = 73 },
+    ["Azjol-Nerub"]                = { minSafe = 72, maxSafe = 75, boss = 74 },
+    ["Ahn'kahet: The Old Kingdom"] = { minSafe = 73, maxSafe = 76, boss = 75 },
+    ["Drak'Tharon Keep"]           = { minSafe = 74, maxSafe = 77, boss = 76 },
+    ["The Violet Hold"]            = { minSafe = 75, maxSafe = 78, boss = 77 },
+    ["Gundrak"]                    = { minSafe = 76, maxSafe = 79, boss = 78 },
+    ["Halls of Stone"]             = { minSafe = 77, maxSafe = 80, boss = 79 },
+    ["Halls of Lightning"]         = { minSafe = 79, maxSafe = 80, boss = 80 },
+    ["Utgarde Pinnacle"]           = { minSafe = 79, maxSafe = 80, boss = 80 },
+    ["The Oculus"]                 = { minSafe = 79, maxSafe = 80, boss = 80 },
+    ["The Culling of Stratholme"]  = { minSafe = 79, maxSafe = 80, boss = 80 },
+    ["Trial of the Champion"]      = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Forge of Souls"]             = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Pit of Saron"]               = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Halls of Reflection"]        = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Naxxramas"]                  = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Ulduar"]                     = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Trial of the Crusader"]      = { minSafe = 80, maxSafe = 80, boss = 80 },
+    ["Icecrown Citadel"]           = { minSafe = 80, maxSafe = 80, boss = 80 },
+}
+
+function ns.GetHCSettings()
+    EnsureDB()
+    return WanderersAlmanacDB.settings.hardcore
+end
+
+function ns.EvaluateDungeonSafety(dungeonName, playerLevel, difficulty)
+    local lvl = tonumber(playerLevel) or UnitLevel("player") or 0
+    local info = ns.DUNGEON_HC_LEVELS[dungeonName]
+    local minSafe = info and info.minSafe or nil
+    local maxSafe = info and info.maxSafe or nil
+    if difficulty == "Heroic" or difficulty == "10-Man" or difficulty == "25-Man" then
+        minSafe = 80
+        maxSafe = 80
+    end
+    if not minSafe then
+        return "UNKNOWN", "HC Bracket: --", "ff5c442b", nil, nil, 0
+    end
+    if lvl <= 0 then
+        return "UNKNOWN", string.format("HC Lv %d-%d", minSafe, maxSafe), "ff5c442b", minSafe, maxSafe, 0
+    end
+    local underBy = minSafe - lvl
+    if underBy >= 3 then
+        return "DANGER", string.format("DANGER (%d under)", underBy), "ff991b1b", minSafe, maxSafe, underBy
+    elseif underBy >= 1 then
+        return "RISKY", string.format("RISKY (%d under)", underBy), "ff9a4e00", minSafe, maxSafe, underBy
+    else
+        return "SAFE", "SAFE", "ff214a27", minSafe, maxSafe, 0
+    end
+end
+
+local CLASS_ESCAPE_SPELLS = {
+    PALADIN     = { "Divine Shield", "Divine Protection", "Lay on Hands" },
+    ROGUE       = { "Vanish", "Evasion", "Sprint" },
+    HUNTER      = { "Feign Death", "Deterrence", "Disengage" },
+    MAGE        = { "Ice Block", "Frost Nova", "Blink" },
+    WARRIOR     = { "Shield Wall", "Last Stand", "Intimidating Shout" },
+    DRUID       = { "Barkskin", "Survival Instincts", "Nature's Grasp" },
+    PRIEST      = { "Psychic Scream", "Fade", "Dispersion" },
+    SHAMAN      = { "Stoneclaw Totem", "Earthbind Totem", "Reincarnation" },
+    WARLOCK     = { "Death Coil", "Howl of Terror", "Fear" },
+    DEATHKNIGHT = { "Icebound Fortitude", "Anti-Magic Shell" },
+}
+
+function ns.GetPrePullReadiness()
+    local res = {
+        hearthReady = false,
+        hearthRemain = 0,
+        potionCount = 0,
+        escapeName = "Escape",
+        escapeReady = true,
+        escapeRemain = 0,
+        durabilityPct = 100,
+    }
+
+    -- 1. Hearthstone (ItemID 6948)
+    if GetItemCooldown then
+        local start, dur, enable = GetItemCooldown(6948)
+        if start and dur and dur > 0 and enable == 1 then
+            local rem = math.max(0, math.floor((start + dur) - GetTime()))
+            res.hearthReady = (rem <= 0)
+            res.hearthRemain = rem
+        else
+            res.hearthReady = true
+        end
+    else
+        res.hearthReady = true
+    end
+
+    -- 2. Healing Potions & Healthstones in bags
+    if GetContainerNumSlots and GetContainerItemLink then
+        for bag = 0, 4 do
+            local slots = GetContainerNumSlots(bag) or 0
+            for slot = 1, slots do
+                local link = GetContainerItemLink(bag, slot)
+                if link then
+                    local lower = string.lower(link)
+                    if string.find(lower, "healing potion", 1, true)
+                        or string.find(lower, "healthstone", 1, true)
+                        or string.find(lower, "rejuvenation potion", 1, true) then
+                        local _, count = GetContainerItemInfo(bag, slot)
+                        res.potionCount = res.potionCount + (tonumber(count) or 1)
+                    end
+                end
+            end
+        end
+    end
+
+    -- 3. Class Escape Spell Cooldown
+    local _, engClass = UnitClass("player")
+    local candidates = CLASS_ESCAPE_SPELLS[engClass or ""] or {}
+    if GetSpellCooldown then
+        for _, spName in ipairs(candidates) do
+            local start, dur, enabled = GetSpellCooldown(spName)
+            if start ~= nil then
+                res.escapeName = spName
+                if dur and dur > 1.5 and enabled == 1 then
+                    local rem = math.max(0, math.floor((start + dur) - GetTime()))
+                    res.escapeReady = (rem <= 0)
+                    res.escapeRemain = rem
+                else
+                    res.escapeReady = true
+                    res.escapeRemain = 0
+                end
+                break
+            end
+        end
+    end
+
+    -- 4. Lowest Equipped Armor/Weapon Durability
+    if GetInventoryItemDurability then
+        local lowest = 100
+        for slot = 1, 18 do
+            local cur, mx = GetInventoryItemDurability(slot)
+            if cur and mx and mx > 0 then
+                local pct = math.floor((cur / mx) * 100 + 0.5)
+                if pct < lowest then lowest = pct end
+            end
+        end
+        res.durabilityPct = lowest
+    end
+
+    return res
+end
+
+local VALID_STANDINGS = { Ally = true, Reliable = true, Friend = true, Caution = true }
+
+function ns.RecordPeerRating(targetName, raterName, standing, score, note, updatedAt)
+    EnsureDB()
+    local shortTarget = ns.ShortPlayerName(targetName)
+    local shortRater = ns.ShortPlayerName(raterName)
+    if shortTarget == "" or shortRater == "" then return false end
+    if not VALID_STANDINGS[standing] then return false end
+
+    local tKey = string.lower(shortTarget)
+    local rKey = string.lower(shortRater)
+    WanderersAlmanacDB.peerRatings[tKey] = WanderersAlmanacDB.peerRatings[tKey] or {}
+    WanderersAlmanacDB.peerRatings[tKey][rKey] = {
+        rater = shortRater,
+        standing = standing,
+        score = math.max(-25, math.min(25, tonumber(score) or 0)),
+        note = strtrim(string.sub(tostring(note or ""), 1, 64)),
+        updatedAt = tonumber(updatedAt) or time(),
+    }
+    return true
+end
+
+function ns.GetPeerRatingSummary(targetName)
+    local summary = { total = 0, reliable = 0, friend = 0, caution = 0, ally = 0, avgScore = 0, notes = {} }
+    if not WanderersAlmanacDB or not WanderersAlmanacDB.peerRatings then return summary end
+    local tKey = string.lower(ns.ShortPlayerName(targetName))
+    local bucket = WanderersAlmanacDB.peerRatings[tKey]
+    if not bucket then return summary end
+
+    local sumScore = 0
+    for _, rec in pairs(bucket) do
+        summary.total = summary.total + 1
+        sumScore = sumScore + (tonumber(rec.score) or 0)
+        if rec.standing == "Reliable" then summary.reliable = summary.reliable + 1
+        elseif rec.standing == "Friend" then summary.friend = summary.friend + 1
+        elseif rec.standing == "Caution" then summary.caution = summary.caution + 1
+        else summary.ally = summary.ally + 1 end
+        table.insert(summary.notes, rec)
+    end
+    if summary.total > 0 then
+        summary.avgScore = math.floor((sumScore / summary.total) * 10 + 0.5) / 10
+    end
+    table.sort(summary.notes, function(a, b)
+        return (a.updatedAt or 0) > (b.updatedAt or 0)
+    end)
+    return summary
+end
+
+-- Calm inline trust label (NEVER triggers popups or alert sounds)
+function ns.GetPlayerTrustBadge(playerName)
+    local short = ns.ShortPlayerName(playerName)
+    if short == "" then return "" end
+    local entry = ns.FindJournalEntry(short)
+    local peer = ns.GetPeerRatingSummary(short)
+    local parts = {}
+    if entry and entry.standing == "Caution" then
+        table.insert(parts, "|cff991b1b[CAUTION]|r")
+    elseif entry and (entry.standing == "Reliable" or entry.standing == "Friend") then
+        table.insert(parts, "|cff214a27[" .. string.upper(entry.standing) .. "]|r")
+    end
+    if peer.total > 0 then
+        if peer.caution > 0 then
+            table.insert(parts, string.format("|cff991b1b[Guild: %d Caution]|r", peer.caution))
+        elseif (peer.reliable + peer.friend) > 0 then
+            table.insert(parts, string.format("|cff214a27[Guild: %d+]|r", peer.reliable + peer.friend))
+        end
+    end
+    return table.concat(parts, " ")
+end
+
+function ns.RatePlayerQuick(playerName, standing, scoreDelta, quickNote)
+    local entry = ns.FindJournalEntry(playerName)
+    if not entry or not VALID_STANDINGS[standing] then return false end
+    entry.standing = standing
+    if scoreDelta and scoreDelta ~= 0 then
+        entry.score = (entry.score or 0) + scoreDelta
+    end
+    entry.hasBeenRated = true
+    if quickNote and quickNote ~= "" then
+        entry.notes = entry.notes or {}
+        table.insert(entry.notes, 1, {
+            id = tostring(time()) .. "_" .. math.random(100, 999),
+            text = quickNote,
+            createdAt = date("%Y-%m-%d %H:%M"),
+        })
+    end
+    local latestNote = (entry.notes and entry.notes[1] and entry.notes[1].text) or ""
+    if ns.BroadcastPlayerRating then
+        ns.BroadcastPlayerRating(entry.name, entry.standing, entry.score or 0, latestNote)
+    end
+    if ns.RefreshActiveTab then ns.RefreshActiveTab() end
+    return true
 end
 
 function ns.RecordGroupedUnit(unit, customNote)
@@ -780,6 +1056,7 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
             timesGrouped = 1,
             standing = "Ally",
             score = 0,
+            hasBeenRated = false,
             notes = {},
             _lastSessionStamp = time(),
         }
@@ -849,6 +1126,8 @@ function ns.AddScrapbookHighlight(title, category, zone, companions, highlightTe
         highlightText = highlightText or "",
         dateLabel = date("%Y-%m-%d %H:%M"),
         pinned = pinned and true or false,
+        bestMoment = (meta and meta.bestMoment ~= nil) and (meta.bestMoment and true or false) or (pinned and true or false),
+        lowestHpPct = meta and meta.lowestHpPct or nil,
         durationMins = meta and meta.durationMins or nil,
         kills = meta and meta.kills or nil,
         questsCompleted = meta and meta.questsCompleted or nil,
@@ -1074,6 +1353,64 @@ eventFrame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 eventFrame:RegisterEvent("ACHIEVEMENT_EARNED")
 eventFrame:RegisterEvent("LFG_COMPLETION_REWARD")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+eventFrame:RegisterEvent("UNIT_HEALTH")
+
+-- Hostile Rare Elite / Skull Patrol Scanner (chat notice + optional RaidWarning sound)
+local eliteWarnCooldown = {}
+local function CheckDangerousUnit(unit)
+    local hc = ns.GetHCSettings and ns.GetHCSettings()
+    if not hc or not hc.eliteScanner then return end
+    if not unit or not UnitExists(unit) or UnitIsPlayer(unit) or UnitIsDead(unit) then return end
+    if not UnitCanAttack("player", unit) then return end
+    local cls = UnitClassification(unit)
+    local lvl = UnitLevel(unit) or 0
+    local myLvl = UnitLevel("player") or 1
+    local reason = nil
+    if cls == "worldboss" then
+        reason = "World Boss"
+    elseif cls == "rareelite" then
+        reason = "Rare Elite"
+    elseif lvl == -1 then
+        reason = "Skull Enemy"
+    elseif cls == "elite" and lvl >= (myLvl + 3) then
+        reason = "High-Level Elite"
+    end
+    if not reason then return end
+    local mobName = UnitName(unit) or "Unknown Threat"
+    local key = string.lower(mobName)
+    local now = GetTime()
+    if eliteWarnCooldown[key] and (now - eliteWarnCooldown[key]) < 60 then return end
+    eliteWarnCooldown[key] = now
+    local lvlText = (lvl == -1) and "??" or tostring(lvl)
+    print(string.format("|cffef4444Wanderer's Almanac [DANGER]:|r %s (%s, Lv %s) nearby in %s!",
+        mobName, reason, lvlText, ns.GetSafeZoneText()))
+    if hc.alertSound and PlaySound then
+        PlaySound("RaidWarning")
+    end
+end
+
+-- Auto Close-Call Best Moment Capture (surviving combat <= 20% HP)
+local inCombat = false
+local combatMinHpPct = 100
+local combatFoeName = nil
+local lastCloseCallAt = 0
+
+local function SamplePlayerCombatHP()
+    if not inCombat then return end
+    local cur = UnitHealth("player") or 0
+    local mx = UnitHealthMax("player") or 1
+    if mx <= 0 then return end
+    local pct = math.floor((cur / mx) * 100 + 0.5)
+    if pct > 0 and pct < combatMinHpPct then
+        combatMinHpPct = pct
+    end
+    if UnitExists("target") and UnitCanAttack("player", "target") then
+        local tn = UnitName("target")
+        if tn and tn ~= "" then combatFoeName = tn end
+    end
+end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == addonName then
@@ -1147,11 +1484,52 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if UnitExists("target") and UnitIsPlayer("target") and ns.UnitProfile and ns.RememberProfile then
             local profile = ns.UnitProfile("target")
             if profile then ns.RememberProfile(profile.name, profile, "Target") end
+        else
+            CheckDangerousUnit("target")
         end
+        if inCombat then SamplePlayerCombatHP() end
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         if UnitExists("mouseover") and UnitIsPlayer("mouseover") and ns.UnitProfile and ns.RememberProfile then
             local profile = ns.UnitProfile("mouseover")
             if profile then ns.RememberProfile(profile.name, profile, "Mouseover") end
+        else
+            CheckDangerousUnit("mouseover")
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        inCombat = true
+        combatMinHpPct = 100
+        combatFoeName = (UnitExists("target") and UnitCanAttack("player", "target")) and UnitName("target") or nil
+        SamplePlayerCombatHP()
+    elseif event == "UNIT_HEALTH" and arg1 == "player" then
+        if inCombat then SamplePlayerCombatHP() end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if inCombat then
+            inCombat = false
+            if not UnitIsDeadOrGhost("player") and combatMinHpPct <= 20 then
+                EnsureDB()
+                local stats = WanderersAlmanacCharDB.hcStats
+                if not stats.closestCallPct or combatMinHpPct < stats.closestCallPct then
+                    stats.closestCallPct = combatMinHpPct
+                end
+                local hc = ns.GetHCSettings()
+                local now = GetTime()
+                if hc.closeCallLog and (now - lastCloseCallAt) > 90 then
+                    lastCloseCallAt = now
+                    local zone = ns.GetSafeZoneText()
+                    local foeBit = combatFoeName and (" against " .. combatFoeName) or ""
+                    ns.AddScrapbookHighlight(
+                        string.format("Close Call (%d%% HP) in %s", combatMinHpPct, zone),
+                        "Close Call",
+                        zone,
+                        ns.GetCurrentCompanionNames(),
+                        string.format("Survived combat at %d%% HP%s in %s and lived to tell the tale.", combatMinHpPct, foeBit, zone),
+                        true,
+                        nil, nil, nil, nil,
+                        { bestMoment = true, lowestHpPct = combatMinHpPct }
+                    )
+                    print(string.format("|cfff59e0bWanderer's Almanac:|r Saved Close Call (%d%% HP) to your Journal Best Moments!", combatMinHpPct))
+                end
+            end
         end
     elseif event == "PLAYER_LEVEL_UP" then
         if WanderersAlmanacDB and WanderersAlmanacDB.settings and WanderersAlmanacDB.settings.autoLogMilestones then
@@ -1181,6 +1559,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             end
         end
     elseif event == "LFG_COMPLETION_REWARD" then
+        EnsureDB()
+        WanderersAlmanacCharDB.hcStats.safeClears = (WanderersAlmanacCharDB.hcStats.safeClears or 0) + 1
         if WanderersAlmanacDB and WanderersAlmanacDB.settings and WanderersAlmanacDB.settings.autoLogMilestones then
             local zone = ns.GetSafeZoneText()
             ns.AddScrapbookHighlight(
@@ -1188,8 +1568,10 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                 "Dungeon Clear",
                 zone,
                 ns.GetCurrentCompanionNames(),
-                "Completed Random Dungeon Finder run in " .. zone .. ".",
-                true
+                "Completed Hardcore dungeon run in " .. zone .. " with zero deaths.",
+                true,
+                nil, nil, nil, nil,
+                { bestMoment = true }
             )
         end
     end
@@ -1234,9 +1616,29 @@ SlashCmdList["WANDERERSALMANAC"] = function(msg)
             print("|cfff59e0bWanderer's Almanac:|r Logged your current zone adventure to the Journal.")
         end
         return
+    elseif lowerMsg == "hc" then
+        EnsureDB()
+        local hc = ns.GetHCSettings()
+        local stats = WanderersAlmanacCharDB.hcStats
+        local r = ns.GetPrePullReadiness()
+        print("|cfff59e0bWanderer's Almanac Hardcore Status:|r")
+        print(string.format("  Readiness: Hearth %s | Potions: %d | %s %s | Gear: %d%%",
+            r.hearthReady and "READY" or (r.hearthRemain .. "s"),
+            r.potionCount,
+            r.escapeName,
+            r.escapeReady and "READY" or (r.escapeRemain .. "s"),
+            r.durabilityPct))
+        print(string.format("  Run Stats: Closest Call %s | Safe Clears: %d | Self-Found: %s",
+            stats.closestCallPct and (stats.closestCallPct .. "%") or "None",
+            stats.safeClears or 0,
+            stats.selfFound and "Yes" or "No"))
+        print(string.format("  Toggles: Share Ratings=%s, Elite Scanner=%s, Close-Call Log=%s, Alert Sound=%s",
+            tostring(hc.shareRatings), tostring(hc.eliteScanner), tostring(hc.closeCallLog), tostring(hc.alertSound)))
+        return
     elseif string.lower(trimmed) == "help" then
         print("|cfff59e0bWanderer's Almanac commands:|r")
         print("  /almanac  or  /wanderer  - Open or close your pocket book")
+        print("  /almanac hc              - Print Hardcore readiness, run stats & toggles")
         print("  /almanac pin <title>     - Pin current zone, map coords & party to Journal")
         print("  /almanac log             - Summarize & record your current zone session now")
         print("  /almanac scale <0.5-1>   - Resize the book (default 0.75)")

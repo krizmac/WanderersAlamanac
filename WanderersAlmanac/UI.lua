@@ -416,6 +416,66 @@ function ns.ToggleJournal()
     end
 end
 
+-- Reusable compact Hardcore Pre-Pull Readiness Card (Hearth, Potions, Escape CD, Durability)
+function ns.CreatePrePullReadinessCard(parent, width)
+    local card = CreateFrame("Frame", nil, parent)
+    card:SetSize(width or 402, 54)
+    ns.StyleParchmentCard(card, 0.96)
+    card:EnableMouse(true)
+
+    local hdr = ns.CreateInkText(card, "GameFontNormalSmall")
+    hdr:SetTextColor(0.45, 0.11, 0.09)
+    hdr:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -5)
+    hdr:SetText("PRE-PULL READINESS")
+
+    local statusSummary = ns.CreateInkText(card, "GameFontDisableSmall")
+    statusSummary:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -5)
+
+    local row1 = ns.CreateInkText(card, "GameFontHighlightSmall")
+    row1:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -4)
+    row1:SetWidth((width or 402) - 16)
+    row1:SetJustifyH("LEFT")
+
+    local row2 = ns.CreateInkText(card, "GameFontHighlightSmall")
+    row2:SetPoint("TOPLEFT", row1, "BOTTOMLEFT", 0, -2)
+    row2:SetWidth((width or 402) - 16)
+    row2:SetJustifyH("LEFT")
+
+    function card:RefreshReadiness()
+        if not ns.GetPrePullReadiness then return end
+        local r = ns.GetPrePullReadiness()
+        local hsTxt = r.hearthReady and "|cff214a27READY|r"
+            or string.format("|cff9a4e00CD %dm|r", math.max(1, math.ceil(r.hearthRemain / 60)))
+        local potTxt = (r.potionCount > 0)
+            and string.format("|cff214a27%d in bags|r", r.potionCount)
+            or "|cff991b1bNONE|r"
+        local escTxt = r.escapeReady and "|cff214a27READY|r"
+            or string.format("|cff9a4e00CD %ds|r", r.escapeRemain)
+        local durColor = (r.durabilityPct < 40) and "ff991b1b" or ((r.durabilityPct < 70) and "ff9a4e00" or "ff214a27")
+        local durTxt = string.format("|c%s%d%%|r", durColor, r.durabilityPct)
+
+        local allGood = r.hearthReady and (r.potionCount > 0) and r.escapeReady and (r.durabilityPct >= 50)
+        statusSummary:SetText(allGood and "|cff214a27ALL READY|r" or "|cff9a4e00CHECK GEAR|r")
+        row1:SetText(string.format("Hearthstone: %s   ·   Healing Potions: %s", hsTxt, potTxt))
+        row2:SetText(string.format("%s: %s   ·   Lowest Gear: %s", r.escapeName, escTxt, durTxt))
+    end
+
+    card:SetScript("OnEnter", function(self)
+        if not ns.GetPrePullReadiness then return end
+        local r = ns.GetPrePullReadiness()
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Hardcore Pre-Pull Checklist", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Hearthstone: " .. (r.hearthReady and "Ready" or (r.hearthRemain .. "s cooldown")), 1, 1, 1)
+        GameTooltip:AddLine("Healing Potions / Healthstones: " .. tostring(r.potionCount), 1, 1, 1)
+        GameTooltip:AddLine(r.escapeName .. ": " .. (r.escapeReady and "Ready" or (r.escapeRemain .. "s cooldown")), 1, 1, 1)
+        GameTooltip:AddLine("Lowest Equipped Durability: " .. tostring(r.durabilityPct) .. "%", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    card:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    return card
+end
+
 function ns.BuildMainFrame()
     if ns.MainFrame then return end
 
@@ -435,6 +495,7 @@ function ns.BuildMainFrame()
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetScript("OnHide", function()
         if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+        if ns.SafetyPopover and ns.SafetyPopover:IsShown() then ns.SafetyPopover:Hide() end
     end)
     f:Hide()
     tinsert(UISpecialFrames, "WanderersAlmanacMainFrame")
@@ -478,6 +539,104 @@ function ns.BuildMainFrame()
     closeTxt:SetShadowColor(0, 0, 0, 0)
     closeTxt:SetText("X")
     closeBtn:SetScript("OnClick", function() ns.ToggleJournal() end)
+
+    -- Hardcore Safety Settings Popover Button (nestled next to closeBtn)
+    local safetyBtn = CreateFrame("Button", nil, f)
+    safetyBtn:SetSize(56, 22)
+    safetyBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+    safetyBtn:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    safetyBtn:SetBackdropColor(0.17, 0.09, 0.04, 0.96)
+    safetyBtn:SetBackdropBorderColor(0.74, 0.56, 0.26, 1)
+    local safetyTxt = safetyBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    safetyTxt:SetPoint("CENTER", safetyBtn, "CENTER", 0, 0)
+    safetyTxt:SetText("Safety")
+    safetyTxt:SetTextColor(0.97, 0.82, 0.45)
+
+    local safetyPop = CreateFrame("Frame", "WanderersAlmanacSafetyPopover", f)
+    safetyPop:SetSize(244, 168)
+    safetyPop:SetPoint("TOPRIGHT", safetyBtn, "BOTTOMRIGHT", 0, -4)
+    safetyPop:SetFrameStrata("DIALOG")
+    safetyPop:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 12, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    safetyPop:SetBackdropColor(0.95, 0.89, 0.76, 0.98)
+    safetyPop:SetBackdropBorderColor(0.54, 0.40, 0.23, 1)
+    safetyPop:EnableMouse(true)
+    safetyPop:Hide()
+    ns.SafetyPopover = safetyPop
+
+    local spTitle = ns.CreateInkText(safetyPop, "GameFontNormalSmall")
+    spTitle:SetTextColor(0.45, 0.11, 0.09)
+    spTitle:SetPoint("TOPLEFT", safetyPop, "TOPLEFT", 10, -8)
+    spTitle:SetText("HARDCORE SAFETY SETTINGS")
+
+    local spDefs = {
+        { key = "shareRatings", label = "Share Ratings with Guild", scope = "hc" },
+        { key = "eliteScanner", label = "Elite / Skull Patrol Scanner", scope = "hc" },
+        { key = "closeCallLog", label = "Auto-Log Close Calls (<=20% HP)", scope = "hc" },
+        { key = "alertSound",   label = "Scanner Alert Sound", scope = "hc" },
+        { key = "selfFound",    label = "Self-Found Character Mode", scope = "char" },
+    }
+    local spChecks = {}
+    for idx, def in ipairs(spDefs) do
+        local chk = CreateFrame("CheckButton", "WanderersAlmanacSafetyChk" .. idx, safetyPop, "UICheckButtonTemplate")
+        chk:SetSize(20, 20)
+        chk:SetPoint("TOPLEFT", safetyPop, "TOPLEFT", 8, -24 - (idx - 1) * 26)
+        local lbl = ns.CreateInkText(chk, "GameFontHighlightSmall")
+        lbl:SetPoint("LEFT", chk, "RIGHT", 4, 0)
+        lbl:SetText(def.label)
+        chk:SetScript("OnClick", function(self)
+            local checked = self:GetChecked() and true or false
+            if def.scope == "hc" and ns.GetHCSettings then
+                ns.GetHCSettings()[def.key] = checked
+            elseif def.scope == "char" and WanderersAlmanacCharDB then
+                WanderersAlmanacCharDB.hcStats = WanderersAlmanacCharDB.hcStats or {}
+                WanderersAlmanacCharDB.hcStats[def.key] = checked
+            end
+            if ns.RefreshActiveTab then ns.RefreshActiveTab() end
+        end)
+        spChecks[idx] = { chk = chk, def = def }
+    end
+
+    safetyPop:SetScript("OnShow", function()
+        local hc = ns.GetHCSettings and ns.GetHCSettings() or {}
+        local st = (WanderersAlmanacCharDB and WanderersAlmanacCharDB.hcStats) or {}
+        for _, pair in ipairs(spChecks) do
+            if pair.def.scope == "hc" then
+                pair.chk:SetChecked(hc[pair.def.key] and true or false)
+            else
+                pair.chk:SetChecked(st[pair.def.key] and true or false)
+            end
+        end
+    end)
+
+    safetyBtn:SetScript("OnClick", function()
+        if safetyPop:IsShown() then
+            safetyPop:Hide()
+        else
+            if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+            safetyPop:Show()
+        end
+    end)
+    safetyBtn:SetScript("OnEnter", function(self)
+        self:SetBackdropColor(0.28, 0.14, 0.06, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Hardcore Safety Settings", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Toggle Guild rating sync, Elite patrol scanner, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    safetyBtn:SetScript("OnLeave", function(self)
+        self:SetBackdropColor(0.17, 0.09, 0.04, 0.96)
+        GameTooltip:Hide()
+    end)
 
     -- 4 Fixed Interactive Hotspots strictly confined to each painted bottom-left ribbon
     for i, def in ipairs(TAB_DEFS) do

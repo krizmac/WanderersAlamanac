@@ -6,6 +6,7 @@ local CATEGORIES = {
     "Questing",
     "Exploration",
     "Dungeon Clear",
+    "Close Call",
     "Level Milestone",
     "Achievement",
     "Companion Memory",
@@ -45,12 +46,18 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     local overrideZoneLabel = nil
     local draftPin = { x = 0.45, y = 0.52 }
 
-    -- Right-Edge Square Index Tabs (All / Sealed)
+    local leftViewMode = "All"
+
+    -- Right-Edge Square Index Tabs (All / Best / Close Call)
     local scrapIndexBtns = {}
     local idxY = -18
-    for _, tabDef in ipairs({ { key = "All", label = "All" }, { key = "Sealed", label = "Sealed" } }) do
+    for _, tabDef in ipairs({
+        { key = "All", label = "All" },
+        { key = "Best", label = "Best" },
+        { key = "Close Call", label = "Close Call" },
+    }) do
         local idxTab = CreateFrame("Button", nil, rightPage)
-        idxTab:SetSize(60, 22)
+        idxTab:SetSize(66, 22)
         idxTab:SetPoint("TOPLEFT", ns.MainFrame, "TOPRIGHT", -6, idxY)
         idxTab:SetBackdrop({
             bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
@@ -86,52 +93,122 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     local ruleL = ns.CreateInkRule(leftPage, 404)
     ruleL:SetPoint("TOPLEFT", charSub, "BOTTOMLEFT", 0, -5)
 
-    -- Chronicle View (Default Left Page): Live Adventure Summary + Timeline + Dotted Zone-Time Ledger
+    -- Chronicle View (Default Left Page): Adventure Summary + View Switcher + Timeline + Saved Best Moments
     local chronicleBox = CreateFrame("Frame", nil, leftPage)
     chronicleBox:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -6)
     chronicleBox:SetSize(404, 496)
 
     local summaryCard = CreateFrame("Frame", nil, chronicleBox)
-    summaryCard:SetSize(402, 70)
+    summaryCard:SetSize(402, 62)
     summaryCard:SetPoint("TOPLEFT", chronicleBox, "TOPLEFT", 0, 0)
     ns.StyleParchmentCard(summaryCard, 0.96)
 
     local summaryHdr = ns.CreateInkText(summaryCard, "GameFontNormalSmall")
     summaryHdr:SetTextColor(0.45, 0.11, 0.09)
-    summaryHdr:SetPoint("TOPLEFT", summaryCard, "TOPLEFT", 8, -6)
+    summaryHdr:SetPoint("TOPLEFT", summaryCard, "TOPLEFT", 8, -5)
     summaryHdr:SetText("* ADVENTURE SUMMARY")
 
     local introTxt = ns.CreateInkText(summaryCard, "GameFontHighlightSmall")
-    introTxt:SetPoint("TOPLEFT", summaryHdr, "BOTTOMLEFT", 0, -3)
-    introTxt:SetSize(386, 46)
+    introTxt:SetPoint("TOPLEFT", summaryHdr, "BOTTOMLEFT", 0, -2)
+    introTxt:SetSize(386, 40)
     introTxt:SetJustifyH("LEFT")
     introTxt:SetJustifyV("TOP")
-    introTxt:SetText("Your farming, questing, dungeon runs, and milestones are summarized here automatically.")
+    introTxt:SetText("Your farming, questing, dungeon clears, and close calls are saved here automatically.")
 
-    local mileScroll, mileContent = ns.CreateScrollList(chronicleBox, 404, 292)
-    mileScroll:SetPoint("TOPLEFT", summaryCard, "BOTTOMLEFT", 0, -8)
-
-    local ledgerRule = ns.CreateInkRule(chronicleBox, 404)
-    ledgerRule:SetPoint("TOPLEFT", mileScroll, "BOTTOMLEFT", 0, -6)
-
-    local ledgerRows = {}
-    for lIdx = 1, 4 do
-        local lRow = CreateFrame("Frame", nil, chronicleBox)
-        lRow:SetSize(400, 18)
-        lRow:SetPoint("TOPLEFT", ledgerRule, "BOTTOMLEFT", 0, -5 - (lIdx - 1) * 20)
-        lRow.left = ns.CreateInkText(lRow, "GameFontHighlightSmall")
-        lRow.left:SetPoint("LEFT", lRow, "LEFT", 0, 0)
-        lRow.right = ns.CreateInkText(lRow, "GameFontNormalSmall")
-        lRow.right:SetTextColor(0.24, 0.15, 0.08)
-        lRow.right:SetPoint("RIGHT", lRow, "RIGHT", 0, 0)
-        lRow.dots = ns.CreateInkText(lRow, "GameFontDisableSmall")
-        lRow.dots:SetTextColor(0.55, 0.43, 0.27)
-        lRow.dots:SetPoint("LEFT", lRow.left, "RIGHT", 5, 0)
-        lRow.dots:SetPoint("RIGHT", lRow.right, "LEFT", -5, 0)
-        lRow.dots:SetHeight(12)
-        lRow.dots:SetJustifyH("LEFT")
-        ledgerRows[lIdx] = lRow
+    -- Left-Page Log View Switcher (All Logs | Best Moments | Close Calls)
+    local leftViewBtns = {}
+    local lvDefs = {
+        { key = "All", label = "All Logs", w = 96 },
+        { key = "Best", label = "Best Moments", w = 132 },
+        { key = "Close Call", label = "Close Calls", w = 112 },
+    }
+    local lvAnchor = nil
+    for _, lv in ipairs(lvDefs) do
+        local lb = ns.CreateBookButton(chronicleBox, lv.w, 19, lv.label, lv.key == "All" and "crimson" or "soft")
+        if not lvAnchor then
+            lb:SetPoint("TOPLEFT", summaryCard, "BOTTOMLEFT", 0, -6)
+        else
+            lb:SetPoint("LEFT", lvAnchor, "RIGHT", 4, 0)
+        end
+        lb:SetScript("OnClick", function()
+            leftViewMode = lv.key
+            leftPage:Refresh()
+        end)
+        leftViewBtns[lv.key] = lb
+        lvAnchor = lb
     end
+
+    local mileScroll, mileContent = ns.CreateScrollList(chronicleBox, 404, 214)
+    mileScroll:SetPoint("TOPLEFT", leftViewBtns["All"], "BOTTOMLEFT", 0, -5)
+
+    -- Saved Best Moments Showcase (replaces dry count-only bottom-left ledger)
+    local bestRule = ns.CreateInkRule(chronicleBox, 404)
+    bestRule:SetPoint("TOPLEFT", mileScroll, "BOTTOMLEFT", 0, -5)
+
+    local bestHdr = ns.CreateInkText(chronicleBox, "GameFontNormalSmall")
+    bestHdr:SetTextColor(0.45, 0.11, 0.09)
+    bestHdr:SetPoint("TOPLEFT", bestRule, "BOTTOMLEFT", 0, -5)
+    bestHdr:SetText("* SAVED BEST MOMENTS")
+
+    local bestCountTxt = ns.CreateInkText(chronicleBox, "GameFontDisableSmall")
+    bestCountTxt:SetTextColor(0.45, 0.34, 0.22)
+    bestCountTxt:SetPoint("TOPRIGHT", bestRule, "BOTTOMRIGHT", 0, -5)
+
+    local bestEmptyTxt = ns.CreateInkText(chronicleBox, "GameFontDisableSmall")
+    bestEmptyTxt:SetTextColor(0.45, 0.34, 0.22)
+    bestEmptyTxt:SetPoint("TOPLEFT", bestHdr, "BOTTOMLEFT", 2, -8)
+    bestEmptyTxt:SetWidth(396)
+    bestEmptyTxt:SetJustifyH("LEFT")
+    bestEmptyTxt:SetText("Save any log as a Best Moment (or survive combat <= 20% HP) to keep your favorite stories here.")
+    bestEmptyTxt:Hide()
+
+    local bestMomentCards = {}
+    for bIdx = 1, 3 do
+        local bc = CreateFrame("Button", nil, chronicleBox)
+        bc:SetSize(400, 38)
+        bc:SetPoint("TOPLEFT", bestHdr, "BOTTOMLEFT", 0, -4 - (bIdx - 1) * 41)
+        ns.StyleParchmentCard(bc, 0.94)
+
+        bc.title = ns.CreateInkText(bc, "GameFontNormalSmall")
+        bc.title:SetPoint("TOPLEFT", bc, "TOPLEFT", 7, -4)
+        bc.title:SetSize(272, 13)
+        bc.title:SetJustifyH("LEFT")
+
+        bc.meta = ns.CreateInkText(bc, "GameFontDisableSmall")
+        bc.meta:SetTextColor(0.45, 0.34, 0.22)
+        bc.meta:SetPoint("TOPRIGHT", bc, "TOPRIGHT", -7, -4)
+        bc.meta:SetSize(112, 13)
+        bc.meta:SetJustifyH("RIGHT")
+
+        bc.excerpt = ns.CreateInkText(bc, "GameFontHighlightSmall")
+        bc.excerpt:SetPoint("TOPLEFT", bc.title, "BOTTOMLEFT", 0, -2)
+        bc.excerpt:SetSize(384, 14)
+        bc.excerpt:SetJustifyH("LEFT")
+
+        bc:Hide()
+        bestMomentCards[bIdx] = bc
+    end
+
+    -- Quiet 1-line Living-Run Stats Footer + Self-Found Toggle
+    local hcFooter = CreateFrame("Frame", nil, chronicleBox)
+    hcFooter:SetSize(402, 20)
+    hcFooter:SetPoint("TOPLEFT", bestMomentCards[3], "BOTTOMLEFT", 0, -6)
+
+    local hcStatsTxt = ns.CreateInkText(hcFooter, "GameFontDisableSmall")
+    hcStatsTxt:SetTextColor(0.38, 0.27, 0.16)
+    hcStatsTxt:SetPoint("LEFT", hcFooter, "LEFT", 2, 0)
+    hcStatsTxt:SetWidth(306)
+    hcStatsTxt:SetJustifyH("LEFT")
+
+    local sfToggleBtn = ns.CreateBookButton(hcFooter, 92, 18, "Self-Found: Off", "soft")
+    sfToggleBtn:SetPoint("RIGHT", hcFooter, "RIGHT", 0, 0)
+    sfToggleBtn:SetScript("OnClick", function()
+        if WanderersAlmanacCharDB then
+            WanderersAlmanacCharDB.hcStats = WanderersAlmanacCharDB.hcStats or {}
+            WanderersAlmanacCharDB.hcStats.selfFound = not WanderersAlmanacCharDB.hcStats.selfFound
+            leftPage:Refresh()
+        end
+    end)
 
     -- Composer View (Alternate Left Page when "+ Pin Highlight" is clicked)
     local composerBox = CreateFrame("Frame", nil, leftPage)
@@ -205,7 +282,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     sealChk:SetScript("OnClick", function(self) waxSeal = self:GetChecked() and true or false end)
     local sealLbl = ns.CreateInkText(composerBox, "GameFontHighlightSmall")
     sealLbl:SetPoint("LEFT", sealChk, "RIGHT", 3, 0)
-    sealLbl:SetText("Wax-seal highlight")
+    sealLbl:SetText("Save as Best Moment")
 
     local snapBtn = ns.CreateBookButton(composerBox, 126, 24, "Log Zone Now", "parchment")
     snapBtn:SetPoint("TOPLEFT", sealChk, "BOTTOMLEFT", 2, -12)
@@ -234,15 +311,16 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
     -- Wrapped Category Filter Pills (2 tidy rows across 404px, zero overflow)
     local filterButtons = {}
     local filterList = {
-        { key = "All", label = "All", w = 34 },
-        { key = "Sealed", label = "Sealed", w = 48 },
-        { key = "Farming", label = "Farming", w = 58 },
-        { key = "Questing", label = "Questing", w = 62 },
-        { key = "Exploration", label = "Explore", w = 54 },
-        { key = "Dungeon Clear", label = "Dungeons", w = 66 },
-        { key = "Level Milestone", label = "Levels", w = 50 },
-        { key = "Achievement", label = "Achiev.", w = 54 },
-        { key = "Companion Memory", label = "Memories", w = 66 },
+        { key = "All", label = "All", w = 32 },
+        { key = "Best", label = "Best", w = 40 },
+        { key = "Close Call", label = "Close Call", w = 64 },
+        { key = "Farming", label = "Farming", w = 54 },
+        { key = "Questing", label = "Questing", w = 58 },
+        { key = "Exploration", label = "Explore", w = 50 },
+        { key = "Dungeon Clear", label = "Dungeons", w = 62 },
+        { key = "Level Milestone", label = "Levels", w = 46 },
+        { key = "Achievement", label = "Achiev.", w = 50 },
+        { key = "Companion Memory", label = "Memories", w = 62 },
     }
     local fx = 0
     local fy = -34
@@ -552,60 +630,68 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
         end
 
         local list = WanderersAlmanacCharDB and WanderersAlmanacCharDB.scrapbook or {}
-        local totalMins, dungeonCount, milestoneCount, alliesCount = 0, 0, 0, 0
-        local zoneStats = {}
+        local bestList = {}
+        local closeCallCount = 0
         for _, e in ipairs(list) do
-            totalMins = totalMins + (e.durationMins or 0)
-            if e.category == "Dungeon Clear" then dungeonCount = dungeonCount + 1 end
-            if e.category == "Level Milestone" or e.category == "Achievement" then milestoneCount = milestoneCount + 1 end
-            local z = e.zone or "Azeroth"
-            if not zoneStats[z] then zoneStats[z] = { count = 0, mins = 0 } end
-            zoneStats[z].count = zoneStats[z].count + 1
-            zoneStats[z].mins = zoneStats[z].mins + (e.durationMins or 0)
-        end
-        for _ in pairs(WanderersAlmanacDB and WanderersAlmanacDB.journal or {}) do
-            alliesCount = alliesCount + 1
-        end
-
-        -- Populate Dotted Zone-Time Summary Ledger on Left Page
-        local zPairs = {}
-        for zName, st in pairs(zoneStats) do
-            table.insert(zPairs, { zone = zName, count = st.count, mins = st.mins })
-        end
-        table.sort(zPairs, function(a, b)
-            if a.mins ~= b.mins then return a.mins > b.mins end
-            return a.count > b.count
-        end)
-        for idx = 1, 3 do
-            local row = ledgerRows[idx]
-            local zp = zPairs[idx]
-            if zp then
-                row.left:SetText(zp.zone)
-                row.dots:SetText(string.rep(".", 115))
-                local logWord = zp.count == 1 and "log" or "logs"
-                if zp.mins > 0 and ns.FormatDurationShort then
-                    row.right:SetText(string.format("%s · %d %s", ns.FormatDurationShort(zp.mins), zp.count, logWord))
-                else
-                    row.right:SetText(string.format("%d %s", zp.count, logWord))
-                end
-                row:Show()
-            else
-                row:Hide()
+            if e.bestMoment or e.pinned then
+                table.insert(bestList, e)
+            end
+            if e.category == "Close Call" then
+                closeCallCount = closeCallCount + 1
             end
         end
-        local totRow = ledgerRows[4]
-        totRow.left:SetText("Logged / Dungeons / Milestones / Allies")
-        totRow.dots:SetText(string.rep(".", 115))
-        local loggedStr = (totalMins > 0 and ns.FormatDurationShort) and ns.FormatDurationShort(totalMins) or "0m"
-        totRow.right:SetText(string.format("%s · %d · %d · %d", loggedStr, dungeonCount, milestoneCount, alliesCount))
-        totRow:Show()
+
+        -- Update Left-Page View Switcher labels & active state
+        leftViewBtns["All"]:SetText(string.format("All Logs (%d)", #list))
+        leftViewBtns["Best"]:SetText(string.format("Best Moments (%d)", #bestList))
+        leftViewBtns["Close Call"]:SetText(string.format("Close Calls (%d)", closeCallCount))
+        for k, btn in pairs(leftViewBtns) do
+            ns.SetButtonPalette(btn, k == leftViewMode and "crimson" or "soft")
+        end
+
+        -- Populate Saved Best Moments Showcase (clickable stories to look back on)
+        bestCountTxt:SetText(string.format("%d saved", #bestList))
+        if #bestList == 0 then
+            bestEmptyTxt:Show()
+            for idx = 1, 3 do bestMomentCards[idx]:Hide() end
+        else
+            bestEmptyTxt:Hide()
+            for idx = 1, 3 do
+                local bc = bestMomentCards[idx]
+                local bm = bestList[idx]
+                if bm then
+                    local hpTag = (bm.lowestHpPct and bm.lowestHpPct > 0) and (" [" .. bm.lowestHpPct .. "% HP]") or ""
+                    bc.title:SetText("|cff8e1c18*|r |cff2b1a0e" .. (bm.title or "Best Moment") .. "|r" .. hpTag)
+                    bc.meta:SetText(string.format("%s · %s", bm.zone or "Azeroth", string.sub(bm.dateLabel or "", 6, 10)))
+                    bc.excerpt:SetText(bm.highlightText or (bm.category or "Highlight"))
+                    bc:SetScript("OnClick", function()
+                        selectedScrapId = bm.id
+                        filterMode = "All"
+                        overrideMapFile = nil
+                        overrideZoneLabel = nil
+                        leftPage:Refresh()
+                    end)
+                    bc:Show()
+                else
+                    bc:Hide()
+                end
+            end
+        end
+
+        -- Quiet 1-line Living-Run Stats Footer
+        local st = (WanderersAlmanacCharDB and WanderersAlmanacCharDB.hcStats) or {}
+        local ccStr = st.closestCallPct and (tostring(st.closestCallPct) .. "% HP") or "None"
+        hcStatsTxt:SetText(string.format("Closest Call: %s · Safe Clears: %d", ccStr, st.safeClears or 0))
+        sfToggleBtn:SetText(st.selfFound and "Self-Found: ON" or "Self-Found: Off")
+        ns.SetButtonPalette(sfToggleBtn, st.selfFound and "forest" or "soft")
 
         -- Filter Right-Page Cards & Pick Active Item
         local filteredList = {}
         local activeItem = nil
         for rawIdx, item in ipairs(list) do
+            local isBest = (item.bestMoment or item.pinned) and true or false
             local match = (filterMode == "All")
-                or (filterMode == "Sealed" and item.pinned)
+                or ((filterMode == "Best" or filterMode == "Sealed") and isBest)
                 or (filterMode == "Questing" and (item.category == "Questing" or item.category == "World Quest"))
                 or (item.category == filterMode)
             if match then
@@ -621,9 +707,20 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
             selectedScrapId = activeItem.id
         end
 
+        -- Filter Left-Page Timeline according to All Logs / Best Moments / Close Calls
+        local leftList = {}
+        for _, e in ipairs(list) do
+            local isBest = (e.bestMoment or e.pinned) and true or false
+            if leftViewMode == "All"
+                or (leftViewMode == "Best" and isBest)
+                or (leftViewMode == "Close Call" and e.category == "Close Call") then
+                table.insert(leftList, e)
+            end
+        end
+
         -- Render Left-Page Adventure & Milestone Timeline
         local my = -2
-        for mIdx, entry in ipairs(list) do
+        for mIdx, entry in ipairs(leftList) do
             local isFeat = (activeItem and activeItem.id == entry.id)
             local mr = milestoneRows[mIdx]
             if not mr then
@@ -665,7 +762,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
             mr:Show()
             my = my - (mr:GetHeight() + 3)
         end
-        mileContent:SetHeight(math.max(292, math.abs(my) + 8))
+        mileContent:SetHeight(math.max(214, math.abs(my) + 8))
 
         -- Render Right-Page Taped Scrapbook Cards
         notesCountR:SetText(string.format("%d notes", #filteredList))
@@ -696,7 +793,7 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
                 row.meta:SetSize(246, 12)
                 row.meta:SetJustifyH("LEFT")
 
-                row.pinBtn = ns.CreateBookButton(row, 52, 18, "Seal", "parchment")
+                row.pinBtn = ns.CreateBookButton(row, 62, 18, "Save Best", "parchment")
                 row.pinBtn:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -64, 5)
 
                 row.delBtn = ns.CreateBookButton(row, 52, 18, "Remove", "soft")
@@ -707,7 +804,8 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
             local isSelected = (activeItem and activeItem.id == item.id)
             row:SetBackdropBorderColor(isSelected and 0.45 or 0.69, isSelected and 0.11 or 0.57, isSelected and 0.09 or 0.40, 1)
             row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, cy)
-            local mark = item.pinned and "|cff741b18*|r " or ""
+            local isBest = (item.bestMoment or item.pinned) and true or false
+            local mark = isBest and "|cff741b18*|r " or ""
             row.title:SetText(mark .. "|cff2b1a0e" .. (item.title or "Highlight") .. "|r")
             row.body:SetText(item.highlightText or "")
             row.meta:SetText(string.format("%s · %s", item.zone or "Azeroth", item.dateLabel or ""))
@@ -717,10 +815,12 @@ function ns.BuildScrapbookTab(leftPage, rightPage)
                 overrideZoneLabel = nil
                 leftPage:Refresh()
             end)
-            row.pinBtn:SetText(item.pinned and "Sealed" or "Seal")
-            ns.SetButtonPalette(row.pinBtn, item.pinned and "crimson" or "parchment")
+            row.pinBtn:SetText(isBest and "* Best" or "Save Best")
+            ns.SetButtonPalette(row.pinBtn, isBest and "crimson" or "parchment")
             row.pinBtn:SetScript("OnClick", function()
-                item.pinned = not item.pinned
+                local nextVal = not isBest
+                item.bestMoment = nextVal
+                item.pinned = nextVal
                 leftPage:Refresh()
             end)
             row.delBtn:SetScript("OnClick", function()
