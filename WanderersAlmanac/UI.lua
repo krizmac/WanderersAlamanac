@@ -1,0 +1,552 @@
+-- Wanderer's Almanac UI.lua (Ornate Spellbook Journal for WoW 3.3.5a)
+local addonName, ns = ...
+
+ns.LeftPages = {}
+ns.RightPages = {}
+ns.TabButtons = {}
+ns.ActiveTabIndex = 2
+
+local TEX_DIR = "Interface\\AddOns\\WanderersAlmanac\\Textures\\"
+
+-- Fixed clickable ribbon coordinates (in 1180x760 frame) strictly confined to each painted bottom-left ribbon
+local TAB_DEFS = {
+    { name = "Groups",   x = 138, y = -611, w = 61, h = 114, notch = 22 },
+    { name = "Dungeons", x = 243, y = -629, w = 59, h = 127, notch = 22 },
+    { name = "Players",  x = 350, y = -636, w = 61, h = 104, notch = 22 },
+    { name = "Journal",  x = 457, y = -630, w = 58, h = 122, notch = 22 },
+}
+
+local BUTTON_PALETTES = {
+    primary   = { bg = { 0.13, 0.29, 0.15 }, border = { 0.07, 0.16, 0.08 }, text = { 0.99, 0.96, 0.90 } },
+    crimson   = { bg = { 0.45, 0.11, 0.09 }, border = { 0.27, 0.05, 0.04 }, text = { 0.99, 0.96, 0.90 } },
+    purple    = { bg = { 0.34, 0.21, 0.56 }, border = { 0.18, 0.10, 0.32 }, text = { 0.99, 0.96, 0.90 } },
+    parchment = { bg = { 0.91, 0.84, 0.70 }, border = { 0.65, 0.52, 0.35 }, text = { 0.24, 0.15, 0.08 } },
+    soft      = { bg = { 0.87, 0.79, 0.64 }, border = { 0.68, 0.56, 0.39 }, text = { 0.29, 0.19, 0.11 } },
+    active    = { bg = { 0.24, 0.15, 0.09 }, border = { 0.15, 0.09, 0.05 }, text = { 0.99, 0.96, 0.90 } },
+}
+
+function ns.StyleLeatherCover(frame)
+    frame:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true,
+        tileSize = 16,
+        edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    frame:SetBackdropColor(0.22, 0.13, 0.07, 0.99)
+    frame:SetBackdropBorderColor(0.12, 0.07, 0.03, 1)
+end
+
+function ns.StyleParchmentCard(frame, alpha)
+    frame:SetBackdrop({
+        bgFile = TEX_DIR .. "TileParchment",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true,
+        tileSize = 128,
+        edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    frame:SetBackdropColor(1, 0.97, 0.91, alpha or 0.97)
+    frame:SetBackdropBorderColor(0.62, 0.49, 0.33, 0.92)
+    if not frame._parchOverlay then
+        local tex = frame:CreateTexture(nil, "BORDER")
+        tex:SetPoint("TOPLEFT", frame, "TOPLEFT", 3, -3)
+        tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, 3)
+        tex:SetTexture(TEX_DIR .. "CardParchment")
+        frame._parchOverlay = tex
+    end
+    frame._parchOverlay:SetVertexColor(1, 0.98, 0.94, (alpha or 0.97) * 0.88)
+end
+
+function ns.StyleTapedCard(frame)
+    ns.StyleParchmentCard(frame, 0.98)
+    if not frame._tapeTex then
+        local tape = frame:CreateTexture(nil, "OVERLAY")
+        tape:SetSize(40, 8)
+        tape:SetPoint("TOP", frame, "TOP", 0, 3)
+        tape:SetTexture(0.90, 0.82, 0.63, 0.88)
+        frame._tapeTex = tape
+    end
+end
+
+function ns.CreateInkHeading(parent, text)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    fs:SetTextColor(0.17, 0.11, 0.06)
+    fs:SetShadowColor(0, 0, 0, 0)
+    fs:SetShadowOffset(0, 0)
+    fs:SetText(string.upper(text or ""))
+    return fs
+end
+
+function ns.CreateInkText(parent, sizeTemplate)
+    local fs = parent:CreateFontString(nil, "OVERLAY", sizeTemplate or "GameFontHighlightSmall")
+    fs:SetTextColor(0.24, 0.15, 0.08)
+    fs:SetShadowColor(0, 0, 0, 0)
+    fs:SetShadowOffset(0, 0)
+    return fs
+end
+
+function ns.CreateInkRule(parent, width)
+    local line = parent:CreateTexture(nil, "ARTWORK")
+    line:SetSize(width or 404, 1)
+    line:SetTexture(0.56, 0.43, 0.27, 0.55)
+    return line
+end
+
+function ns.SetButtonPalette(btn, styleKey)
+    local pal = BUTTON_PALETTES[styleKey or "parchment"] or BUTTON_PALETTES.parchment
+    btn:SetBackdropColor(pal.bg[1], pal.bg[2], pal.bg[3], 1)
+    btn:SetBackdropBorderColor(pal.border[1], pal.border[2], pal.border[3], 1)
+    if btn.label then
+        btn.label:SetTextColor(pal.text[1], pal.text[2], pal.text[3])
+    end
+end
+
+function ns.CreateBookButton(parent, width, height, text, styleKey)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(width, height)
+    btn:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true,
+        tileSize = 16,
+        edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints(btn)
+    hl:SetTexture(1, 0.96, 0.84, 0.18)
+
+    btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    btn.label:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    btn.label:SetShadowColor(0, 0, 0, 0)
+    btn.label:SetShadowOffset(0, 0)
+    btn.label:SetText(text or "")
+
+    ns.SetButtonPalette(btn, styleKey or "parchment")
+    function btn:SetText(newText)
+        self.label:SetText(newText or "")
+    end
+    return btn
+end
+
+function ns.CreateBookInput(parent, width, height, placeholder)
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(width, height)
+    box:SetAutoFocus(false)
+    box:SetFontObject(GameFontHighlight)
+    box:SetFont("Fonts\\FRIZQT__.TTF", 12)
+    box:SetTextColor(0.17, 0.10, 0.06)
+    box:SetShadowColor(0, 0, 0, 0)
+    box:SetShadowOffset(0, 0)
+    box:SetTextInsets(7, 7, 2, 2)
+    box:SetBackdrop({
+        bgFile = TEX_DIR .. "TileParchment",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true,
+        tileSize = 128,
+        edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    box:SetBackdropColor(1, 0.98, 0.94, 1)
+    box:SetBackdropBorderColor(0.65, 0.52, 0.35, 0.95)
+
+    local ph = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ph:SetFont("Fonts\\FRIZQT__.TTF", 11)
+    ph:SetPoint("LEFT", box, "LEFT", 7, 0)
+    ph:SetTextColor(0.55, 0.44, 0.31)
+    ph:SetShadowColor(0, 0, 0, 0)
+    ph:SetShadowOffset(0, 0)
+    ph:SetText(placeholder or "")
+    box._placeholder = ph
+
+    local function SyncPlaceholder()
+        if (box:GetText() or "") == "" and not box:HasFocus() then
+            ph:Show()
+        else
+            ph:Hide()
+        end
+    end
+    box:SetScript("OnEditFocusGained", function() ph:Hide() end)
+    box:SetScript("OnEditFocusLost", SyncPlaceholder)
+    box:HookScript("OnTextChanged", SyncPlaceholder)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    SyncPlaceholder()
+    return box
+end
+
+-- Reusable Parchment Popup Menu (zero black UIDropDownMenu chrome)
+local popupMenu = nil
+local function GetPopupMenu()
+    if popupMenu then return popupMenu end
+    local m = CreateFrame("Frame", "WanderersAlmanacPopupMenu", UIParent)
+    m:SetFrameStrata("DIALOG")
+    m:SetClampedToScreen(true)
+    m:EnableMouse(true)
+    m:SetBackdrop({
+        bgFile = TEX_DIR .. "TileParchment",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true,
+        tileSize = 128,
+        edgeSize = 10,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    m:SetBackdropColor(1, 0.97, 0.90, 0.99)
+    m:SetBackdropBorderColor(0.49, 0.38, 0.24, 1)
+    m:Hide()
+    m.rows = {}
+    tinsert(UISpecialFrames, "WanderersAlmanacPopupMenu")
+    popupMenu = m
+    return m
+end
+
+function ns.OpenBookMenu(anchorFrame, items, onSelect, menuWidth)
+    local m = GetPopupMenu()
+    if m:IsShown() and m._owner == anchorFrame then
+        m:Hide()
+        return
+    end
+    m._owner = anchorFrame
+    for _, r in ipairs(m.rows) do r:Hide() end
+
+    local w = menuWidth or anchorFrame:GetWidth() or 180
+    local maxVisible = math.min(#items, 14)
+    local rowH = 20
+    local y = -6
+
+    if not m.scroll then
+        m.scroll = CreateFrame("ScrollFrame", "WanderersAlmanacPopupScroll", m, "UIPanelScrollFrameTemplate")
+        m.scroll:SetPoint("TOPLEFT", m, "TOPLEFT", 6, -6)
+        m.content = CreateFrame("Frame", nil, m.scroll)
+        m.scroll:SetScrollChild(m.content)
+    end
+
+    local useScroll = (#items > 14)
+    local visibleH = maxVisible * rowH
+    m:SetSize(w, visibleH + 12)
+    m.scroll:SetSize(w - (useScroll and 28 or 12), visibleH)
+    m.content:SetSize(w - (useScroll and 30 or 12), #items * rowH)
+
+    local rowW = w - (useScroll and 32 or 12)
+    y = 0
+    for idx, entry in ipairs(items) do
+        local label = type(entry) == "table" and entry.label or tostring(entry)
+        local value = type(entry) == "table" and (entry.value or entry.label) or entry
+        local r = m.rows[idx]
+        if not r then
+            r = CreateFrame("Button", nil, m.content)
+            local hl = r:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetAllPoints(r)
+            hl:SetTexture(0.74, 0.58, 0.36, 0.28)
+            r.txt = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            r.txt:SetPoint("LEFT", r, "LEFT", 6, 0)
+            r.txt:SetTextColor(0.20, 0.12, 0.06)
+            r.txt:SetShadowColor(0, 0, 0, 0)
+            r.txt:SetJustifyH("LEFT")
+            m.rows[idx] = r
+        end
+        r:SetSize(rowW, rowH)
+        r:SetPoint("TOPLEFT", m.content, "TOPLEFT", 0, y)
+        r.txt:SetWidth(rowW - 10)
+        r.txt:SetText(label)
+        r:SetScript("OnClick", function()
+            m:Hide()
+            if onSelect then onSelect(value, label) end
+        end)
+        r:Show()
+        y = y - rowH
+    end
+
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", anchorFrame, "BOTTOMLEFT", 0, -2)
+    m:Show()
+end
+
+function ns.CreateBookDropdown(parent, width, height, initialLabel, getItemsFn, onSelect)
+    local btn = ns.CreateBookButton(parent, width, height, initialLabel, "parchment")
+    btn.label:ClearAllPoints()
+    btn.label:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    btn.label:SetPoint("RIGHT", btn, "RIGHT", -18, 0)
+    btn.label:SetJustifyH("LEFT")
+
+    local arrow = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    arrow:SetTextColor(0.38, 0.26, 0.14)
+    arrow:SetShadowColor(0, 0, 0, 0)
+    arrow:SetText("v")
+
+    btn:SetScript("OnClick", function(self)
+        local list = type(getItemsFn) == "function" and getItemsFn() or getItemsFn
+        ns.OpenBookMenu(self, list, function(val, lbl)
+            self:SetText(lbl)
+            if onSelect then onSelect(val, lbl) end
+        end, width)
+    end)
+    return btn
+end
+
+function ns.CreateRaceMedallion(parent, size)
+    local med = CreateFrame("Frame", nil, parent)
+    med:SetSize(size, size)
+
+    med.icon = med:CreateTexture(nil, "ARTWORK")
+    med.icon:SetAllPoints(med)
+    med.icon:SetTexCoord(0, 1, 0, 1)
+    med.icon:SetTexture("Interface\\AddOns\\WanderersAlmanac\\Textures\\RaceHuman")
+
+    function med:SetRace(engRace)
+        local tex = ns.GetRaceIconTexture and ns.GetRaceIconTexture(engRace)
+            or "Interface\\AddOns\\WanderersAlmanac\\Textures\\RaceHuman"
+        self.icon:SetTexture(tex)
+    end
+    function med:SetClass()
+        self:SetRace("Human")
+    end
+    return med
+end
+ns.CreateClassMedallion = ns.CreateRaceMedallion
+
+local scrollListCounter = 0
+
+function ns.CreateScrollList(parent, width, height)
+    scrollListCounter = scrollListCounter + 1
+    local scroll = CreateFrame("ScrollFrame", "WanderersAlmanacScrollFrame" .. scrollListCounter, parent, "UIPanelScrollFrameTemplate")
+    scroll:SetSize(width - 22, height)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(width - 24, height)
+    scroll:SetScrollChild(content)
+    return scroll, content
+end
+
+function ns.SelectTab(index)
+    if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+    ns.ActiveTabIndex = index
+    for i = 1, #TAB_DEFS do
+        local tab = ns.TabButtons[i]
+        if i == index then
+            ns.LeftPages[i]:Show()
+            ns.RightPages[i]:Show()
+            if tab and tab.activeGlow then tab.activeGlow:Show() end
+            if tab and tab.activeBar then tab.activeBar:Show() end
+        else
+            ns.LeftPages[i]:Hide()
+            ns.RightPages[i]:Hide()
+            if tab and tab.activeGlow then tab.activeGlow:Hide() end
+            if tab and tab.activeBar then tab.activeBar:Hide() end
+        end
+    end
+    if ns.RefreshActiveTab then ns.RefreshActiveTab() end
+end
+
+function ns.RefreshActiveTab()
+    local left = ns.LeftPages[ns.ActiveTabIndex]
+    if left and left.Refresh then left:Refresh() end
+end
+
+function ns.ToggleJournal()
+    if not ns.MainFrame then return end
+    if ns.MainFrame:IsShown() then
+        PlaySound("igQuestLogClose")
+        ns.MainFrame:Hide()
+    else
+        PlaySound("igQuestLogOpen")
+        ns.MainFrame:Show()
+        if ns.RequestCatchUpSync then ns.RequestCatchUpSync(false) end
+        ns.RefreshActiveTab()
+    end
+end
+
+function ns.BuildMainFrame()
+    if ns.MainFrame then return end
+
+    local f = CreateFrame("Frame", "WanderersAlmanacMainFrame", UIParent)
+    f:SetSize(1180, 760)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:SetClampedToScreen(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetScript("OnHide", function()
+        if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+    end)
+    f:Hide()
+    tinsert(UISpecialFrames, "WanderersAlmanacMainFrame")
+
+    -- Seamless 2x2 512x512 HD Transparent Spellbook Atlas (1024x1024 total texels)
+    local bgTL = f:CreateTexture(nil, "BACKGROUND")
+    bgTL:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    bgTL:SetPoint("BOTTOMRIGHT", f, "CENTER", 0, 0)
+    bgTL:SetTexture(TEX_DIR .. "BookBgTL")
+
+    local bgTR = f:CreateTexture(nil, "BACKGROUND")
+    bgTR:SetPoint("TOPLEFT", f, "TOP", 0, 0)
+    bgTR:SetPoint("BOTTOMRIGHT", f, "RIGHT", 0, 0)
+    bgTR:SetTexture(TEX_DIR .. "BookBgTR")
+
+    local bgBL = f:CreateTexture(nil, "BACKGROUND")
+    bgBL:SetPoint("TOPLEFT", f, "LEFT", 0, 0)
+    bgBL:SetPoint("BOTTOMRIGHT", f, "BOTTOM", 0, 0)
+    bgBL:SetTexture(TEX_DIR .. "BookBgBL")
+
+    local bgBR = f:CreateTexture(nil, "BACKGROUND")
+    bgBR:SetPoint("TOPLEFT", f, "CENTER", 0, 0)
+    bgBR:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    bgBR:SetTexture(TEX_DIR .. "BookBgBR")
+
+    -- Gold-Trimmed Top-Right Close Button nestled on the brass corner
+    local closeBtn = CreateFrame("Button", nil, f)
+    closeBtn:SetSize(24, 24)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+    closeBtn:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    closeBtn:SetBackdropColor(0.17, 0.09, 0.04, 0.96)
+    closeBtn:SetBackdropBorderColor(0.74, 0.56, 0.26, 1)
+    local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    closeTxt:SetPoint("CENTER", closeBtn, "CENTER", 0, 0)
+    closeTxt:SetTextColor(0.98, 0.83, 0.45)
+    closeTxt:SetShadowColor(0, 0, 0, 0)
+    closeTxt:SetText("X")
+    closeBtn:SetScript("OnClick", function() ns.ToggleJournal() end)
+
+    -- 4 Fixed Interactive Hotspots strictly confined to each painted bottom-left ribbon
+    for i, def in ipairs(TAB_DEFS) do
+        local tab = CreateFrame("Button", "WanderersAlmanacRibbon" .. i, f)
+        tab:SetSize(def.w, def.h)
+        tab:SetPoint("TOPLEFT", f, "TOPLEFT", def.x, def.y)
+
+        local hi = tab:CreateTexture(nil, "HIGHLIGHT")
+        hi:SetPoint("TOPLEFT", tab, "TOPLEFT", 2, -2)
+        hi:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -2, def.notch)
+        hi:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        hi:SetBlendMode("ADD")
+        hi:SetAlpha(0.28)
+
+        tab.activeGlow = tab:CreateTexture(nil, "ARTWORK")
+        tab.activeGlow:SetPoint("TOPLEFT", tab, "TOPLEFT", 2, -2)
+        tab.activeGlow:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -2, def.notch)
+        tab.activeGlow:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
+        tab.activeGlow:SetBlendMode("ADD")
+        tab.activeGlow:SetVertexColor(0.98, 0.82, 0.42, 0.14)
+        tab.activeGlow:Hide()
+
+        tab.activeBar = tab:CreateTexture(nil, "OVERLAY")
+        tab.activeBar:SetSize(def.w - 8, 3)
+        tab.activeBar:SetPoint("TOP", tab, "TOP", 0, -1)
+        tab.activeBar:SetTexture(0.98, 0.82, 0.42, 0.95)
+        tab.activeBar:Hide()
+
+        tab:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(def.name, 0.98, 0.86, 0.56)
+            GameTooltip:Show()
+        end)
+        tab:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+        tab:SetScript("OnClick", function()
+            PlaySound("igSpellBookOpen")
+            ns.SelectTab(i)
+        end)
+        ns.TabButtons[i] = tab
+
+        -- Inner parchment page regions inset cleanly inside the dark-brown double-line borders (406x507 each)
+        local leftPage = CreateFrame("Frame", nil, f)
+        leftPage:SetPoint("TOPLEFT", f, "TOPLEFT", 142, -56)
+        leftPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 548, 197)
+        leftPage:Hide()
+        ns.LeftPages[i] = leftPage
+
+        local rightPage = CreateFrame("Frame", nil, f)
+        rightPage:SetPoint("TOPLEFT", f, "TOPLEFT", 632, -56)
+        rightPage:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 1038, 197)
+        rightPage:Hide()
+        ns.RightPages[i] = rightPage
+    end
+
+    -- Update listing elapsed timers once per minute (OnUpdate only runs while the book is open)
+    local timerAcc = 0
+    f:HookScript("OnShow", function()
+        timerAcc = 0
+    end)
+    f:SetScript("OnUpdate", function(self, elapsed)
+        timerAcc = timerAcc + elapsed
+        if timerAcc >= 60 then
+            timerAcc = 0
+            if ns.ActiveTabIndex == 1 or ns.ActiveTabIndex == 2 then
+                local lp = ns.LeftPages and ns.LeftPages[ns.ActiveTabIndex]
+                if lp and lp.UpdateTimers then lp:UpdateTimers() end
+            end
+        end
+    end)
+
+    ns.MainFrame = f
+    if ns.BuildWorldTab then ns.BuildWorldTab(ns.LeftPages[1], ns.RightPages[1]) end
+    if ns.BuildDungeonTab then ns.BuildDungeonTab(ns.LeftPages[2], ns.RightPages[2]) end
+    if ns.BuildJournalTab then ns.BuildJournalTab(ns.LeftPages[3], ns.RightPages[3]) end
+    if ns.BuildScrapbookTab then ns.BuildScrapbookTab(ns.LeftPages[4], ns.RightPages[4]) end
+
+    ns.SelectTab(2)
+end
+
+function ns.BuildMinimapButton()
+    if ns.MinimapButton then return end
+
+    local btn = CreateFrame("Button", "WanderersAlmanacMinimapBtn", Minimap)
+    btn:SetSize(32, 32)
+    btn:SetFrameStrata("MEDIUM")
+    btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    local icon = btn:CreateTexture(nil, "BACKGROUND")
+    icon:SetSize(20, 20)
+    icon:SetPoint("CENTER", 0, 1)
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+
+    local border = btn:CreateTexture(nil, "OVERLAY")
+    border:SetSize(52, 52)
+    border:SetPoint("TOPLEFT", 0, 0)
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+    local function UpdatePosition()
+        local angle = (WanderersAlmanacDB and WanderersAlmanacDB.settings and WanderersAlmanacDB.settings.minimapAngle) or 215
+        local rad = math.rad(angle)
+        btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * 80, math.sin(rad) * 80)
+    end
+
+    btn:RegisterForClicks("LeftButtonUp")
+    btn:RegisterForDrag("RightButton")
+    btn:SetScript("OnClick", function() ns.ToggleJournal() end)
+    btn:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local scale = UIParent:GetEffectiveScale()
+            cx, cy = cx / scale, cy / scale
+            local angle = math.deg(math.atan2(cy - my, cx - mx))
+            if WanderersAlmanacDB and WanderersAlmanacDB.settings then
+                WanderersAlmanacDB.settings.minimapAngle = angle
+            end
+            UpdatePosition()
+        end)
+    end)
+    btn:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
+    end)
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Wanderer's Almanac", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Left-click to open your almanac", 1, 1, 1)
+        GameTooltip:AddLine("Right-drag to move around minimap", 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    UpdatePosition()
+    ns.MinimapButton = btn
+end

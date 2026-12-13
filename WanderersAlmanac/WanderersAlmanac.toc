@@ -1,0 +1,15 @@
+## Interface: 30300
+## Title: Wanderer's Almanac
+## Notes: Leather-bound Dungeon LFG, Open-World Groups, Player Journal, and Adventure Scrapbook
+## Author: Wayfarer
+## Version: 1.4.2
+## SavedVariables: WanderersAlmanacDB
+## SavedVariablesPerCharacter: WanderersAlmanacCharDB
+
+Core.lua
+Comm.lua
+UI.lua
+Tab_DungeonLFG.lua
+Tab_WorldLFM.lua
+Tab_PlayerJournal.lua
+Tab_Scrapbook.lua
