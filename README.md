@@ -1,6 +1,6 @@
 # Wanderer's Almanac
 
-**Latest Version:** `v1.6.1` *(Updated 2026-12-13)*  
+**Latest Version:** `v1.6.2` *(Updated 2026-12-13)*  
 **Game Version:** World of Warcraft 3.3.5a (WotLK / Interface 30300)
 
 Hardcore-ready companion spellbook addon featuring Dungeon LFG & safe-level brackets, Open-World Groups, Guild Peer Ratings, Pre-Pull Readiness checks, Elite/Skull Patrol Scanner, and a Saved Best Moments Journal.
@@ -11,6 +11,9 @@ Hardcore-ready companion spellbook addon featuring Dungeon LFG & safe-level brac
 3. Click the minimap book icon or type `/almanac` (`/almanac hc` for Hardcore status).
 
 ## Changelog
+
+### v1.6.2 (2026-12-13)
+- Maintenance release.
 
 ### v1.6.1 (2026-12-13)
 - Updated Comm.lua, Core.lua, Tab_DungeonLFG.lua, Tab_PlayerJournal.lua, Tab_Scrapbook.lua, Tab_WorldLFM.lua, Textures/BookBgBL.tga, Textures/BookBgBR.tga, Textures/BookBgTL.tga, Textures/BookBgTR.tga, UI.lua, WanderersAlmanac.toc.
