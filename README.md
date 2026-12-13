@@ -3,7 +3,7 @@
 A leather-bound pocket book for **World of Warcraft 3.3.5a (Interface 30300)**.
 Find a group, remember the people you ran with, and keep a scrapbook of the road.
 
-Built for guild-internal grouping — including large hardcore guilds where low-level
+Built for guild-internal grouping. Including large hardcore guilds where low-level
 members still need to post and answer calls without touching chat channels.
 
 ## What's inside
