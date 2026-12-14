@@ -798,7 +798,7 @@ function ns.BuildMainFrame()
     safetyTxt:SetTextColor(0.97, 0.82, 0.45)
 
     local safetyPop = CreateFrame("Frame", "WanderersAlmanacSafetyPopover", UIParent)
-    safetyPop:SetSize(252, 144)
+    safetyPop:SetSize(252, 118)
     safetyPop:SetPoint("TOPRIGHT", safetyBtn, "BOTTOMRIGHT", 0, -4)
     safetyPop:SetFrameStrata("FULLSCREEN_DIALOG")
     safetyPop:SetFrameLevel(220)
@@ -832,7 +832,6 @@ function ns.BuildMainFrame()
     spCloseBtn:SetScript("OnClick", function() safetyPop:Hide() end)
 
     local spDefs = {
-        { key = "shareRatings", label = "Share Ratings with Guild", scope = "hc" },
         { key = "tooltipTrust", label = "Player Tooltip Trust Line", scope = "hc" },
         { key = "closeCallLog", label = "Auto-Log Close Calls (<=20% HP)", scope = "hc" },
         { key = "selfFound",    label = "Self-Found Character Mode", scope = "char" },
@@ -886,7 +885,7 @@ function ns.BuildMainFrame()
         self:SetBackdropColor(0.28, 0.14, 0.06, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Hardcore Safety Settings", 0.96, 0.78, 0.35)
-        GameTooltip:AddLine("Toggle Guild rating sync, Player tooltip trust line, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
+        GameTooltip:AddLine("Toggle Player tooltip trust line, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     safetyBtn:SetScript("OnLeave", function(self)

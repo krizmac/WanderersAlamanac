@@ -13,6 +13,10 @@ Hardcore-ready companion spellbook addon featuring Dungeon LFG & safe-level brac
 ## Changelog
 
 ### v1.6.1 (2026-12-14)
+- Updated Comm.lua, Core.lua, Tab_PlayerJournal.lua, UI.lua, WanderersAlmanac.toc.
+- **Files updated:** `Comm.lua`, `Core.lua`, `Tab_PlayerJournal.lua`, `UI.lua`, `WanderersAlmanac.toc`
+
+### v1.6.1 (2026-12-14)
 - Updated Core.lua, Tab_PlayerJournal.lua, UI.lua, WanderersAlmanac.toc.
 - **Files updated:** `Core.lua`, `Tab_PlayerJournal.lua`, `UI.lua`, `WanderersAlmanac.toc`
 

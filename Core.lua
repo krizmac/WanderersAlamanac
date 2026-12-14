@@ -713,11 +713,17 @@ local function EnsureDB()
     WanderersAlmanacDB = WanderersAlmanacDB or {}
     WanderersAlmanacDB.journal = WanderersAlmanacDB.journal or {}
     for _, entry in pairs(WanderersAlmanacDB.journal) do
-        if type(entry) == "table" and entry.level == 80 and not entry.levelConfirmed and not entry.race and not entry.class then
-            entry.level = 0
+        if type(entry) == "table" then
+            if entry.level == 80 and not entry.levelConfirmed and not entry.race and not entry.class then
+                entry.level = 0
+            end
+            if entry.score then
+                if entry.score > 1 then entry.score = 1
+                elseif entry.score < -1 then entry.score = -1 end
+            end
         end
     end
-    WanderersAlmanacDB.peerRatings = WanderersAlmanacDB.peerRatings or {}
+    WanderersAlmanacDB.peerRatings = nil
     WanderersAlmanacDB.settings = WanderersAlmanacDB.settings or {
         autoLogParty = true,
         autoLogMilestones = true,
@@ -727,7 +733,7 @@ local function EnsureDB()
     WanderersAlmanacDB.settings.uiScale = WanderersAlmanacDB.settings.uiScale or 0.75
     WanderersAlmanacDB.settings.hardcore = WanderersAlmanacDB.settings.hardcore or {}
     local hc = WanderersAlmanacDB.settings.hardcore
-    if hc.shareRatings == nil then hc.shareRatings = true end
+    hc.shareRatings = nil
     if hc.closeCallLog == nil then hc.closeCallLog = true end
     if hc.tooltipTrust == nil then hc.tooltipTrust = true end
 
@@ -743,7 +749,7 @@ local function EnsureDB()
     }
 end
 
--- ========== Hardcore Safety Engine: Dungeon Brackets, Readiness & Guild Peer Ratings ==========
+-- ========== Hardcore Safety Engine: Dungeon Brackets, Readiness & Personal Ratings ==========
 ns.DUNGEON_HC_LEVELS = {
     -- Classic Dungeons (Lv 15-60)
     ["Ragefire Chasm"]               = { minSafe = 15, maxSafe = 18, boss = 16 },
@@ -983,81 +989,35 @@ end
 
 local VALID_STANDINGS = { Ally = true, Reliable = true, Friend = true, Caution = true }
 
-function ns.RecordPeerRating(targetName, raterName, standing, score, note, updatedAt)
-    EnsureDB()
-    local shortTarget = ns.ShortPlayerName(targetName)
-    local shortRater = ns.ShortPlayerName(raterName)
-    if shortTarget == "" or shortRater == "" then return false end
-    if not VALID_STANDINGS[standing] then return false end
-
-    local tKey = string.lower(shortTarget)
-    local rKey = string.lower(shortRater)
-    WanderersAlmanacDB.peerRatings[tKey] = WanderersAlmanacDB.peerRatings[tKey] or {}
-    WanderersAlmanacDB.peerRatings[tKey][rKey] = {
-        rater = shortRater,
-        standing = standing,
-        score = math.max(-25, math.min(25, tonumber(score) or 0)),
-        note = strtrim(string.sub(tostring(note or ""), 1, 64)),
-        updatedAt = tonumber(updatedAt) or time(),
-    }
-    return true
-end
-
-function ns.GetPeerRatingSummary(targetName)
-    local summary = { total = 0, reliable = 0, friend = 0, caution = 0, ally = 0, avgScore = 0, notes = {} }
-    if not WanderersAlmanacDB or not WanderersAlmanacDB.peerRatings then return summary end
-    local tKey = string.lower(ns.ShortPlayerName(targetName))
-    local bucket = WanderersAlmanacDB.peerRatings[tKey]
-    if not bucket then return summary end
-
-    local sumScore = 0
-    for _, rec in pairs(bucket) do
-        summary.total = summary.total + 1
-        sumScore = sumScore + (tonumber(rec.score) or 0)
-        if rec.standing == "Reliable" then summary.reliable = summary.reliable + 1
-        elseif rec.standing == "Friend" then summary.friend = summary.friend + 1
-        elseif rec.standing == "Caution" then summary.caution = summary.caution + 1
-        else summary.ally = summary.ally + 1 end
-        table.insert(summary.notes, rec)
-    end
-    if summary.total > 0 then
-        summary.avgScore = math.floor((sumScore / summary.total) * 10 + 0.5) / 10
-    end
-    table.sort(summary.notes, function(a, b)
-        return (a.updatedAt or 0) > (b.updatedAt or 0)
-    end)
-    return summary
-end
-
--- Calm inline trust label (NEVER triggers popups or alert sounds)
+-- Calm inline personal trust label (local only, NEVER triggers popups or alert sounds)
 function ns.GetPlayerTrustBadge(playerName)
     local short = ns.ShortPlayerName(playerName)
     if short == "" then return "" end
     local entry = ns.FindJournalEntry(short)
-    local peer = ns.GetPeerRatingSummary(short)
-    local parts = {}
     if entry and entry.standing == "Caution" then
-        table.insert(parts, "|cff991b1b[CAUTION]|r")
+        return "|cff991b1b[CAUTION]|r"
     elseif entry and (entry.standing == "Reliable" or entry.standing == "Friend") then
-        table.insert(parts, "|cff214a27[" .. string.upper(entry.standing) .. "]|r")
+        return "|cff214a27[" .. string.upper(entry.standing) .. "]|r"
     end
-    if peer.total > 0 then
-        if peer.caution > 0 then
-            table.insert(parts, string.format("|cff991b1b[Guild: %d Caution]|r", peer.caution))
-        elseif (peer.reliable + peer.friend) > 0 then
-            table.insert(parts, string.format("|cff214a27[Guild: %d+]|r", peer.reliable + peer.friend))
-        end
-    end
-    return table.concat(parts, " ")
+    return ""
 end
 
-function ns.RatePlayerQuick(playerName, standing, scoreDelta, quickNote)
+-- Set your single personal rating for a player (capped -1 to +1, stored locally only)
+function ns.RatePlayerQuick(playerName, standing, targetScore, quickNote)
     local entry = ns.FindJournalEntry(playerName)
     if not entry or not VALID_STANDINGS[standing] then return false end
     entry.standing = standing
-    if scoreDelta and scoreDelta ~= 0 then
-        entry.score = (entry.score or 0) + scoreDelta
+    local sc = targetScore
+    if sc == nil then
+        if standing == "Caution" then
+            sc = -1
+        elseif standing == "Reliable" or standing == "Friend" then
+            sc = 1
+        else
+            sc = 0
+        end
     end
+    entry.score = math.max(-1, math.min(1, tonumber(sc) or 0))
     entry.hasBeenRated = true
     if quickNote and quickNote ~= "" then
         entry.notes = entry.notes or {}
@@ -1066,10 +1026,6 @@ function ns.RatePlayerQuick(playerName, standing, scoreDelta, quickNote)
             text = quickNote,
             createdAt = date("%Y-%m-%d %H:%M"),
         })
-    end
-    local latestNote = (entry.notes and entry.notes[1] and entry.notes[1].text) or ""
-    if ns.BroadcastPlayerRating then
-        ns.BroadcastPlayerRating(entry.name, entry.standing, entry.score or 0, latestNote)
     end
     if ns.RefreshActiveTab then ns.RefreshActiveTab() end
     return true
@@ -1158,7 +1114,6 @@ local function AppendAlmanacTooltipTrust(tooltip)
     if short == "" then return end
 
     local entry = ns.FindJournalEntry(short)
-    local peer = ns.GetPeerRatingSummary(short)
 
     local hasPersonal = entry and (
         entry.hasBeenRated
@@ -1166,34 +1121,20 @@ local function AppendAlmanacTooltipTrust(tooltip)
         or (entry.score and entry.score ~= 0)
         or (entry.notes and #entry.notes > 0)
     )
-    local hasGuild = peer and peer.total > 0
-    if not hasPersonal and not hasGuild then return end
+    if not hasPersonal then return end
 
-    local parts = {}
-    if hasPersonal then
-        local st = entry.standing or "Ally"
-        local sc = tonumber(entry.score) or 0
-        local scStr = (sc ~= 0) and string.format(" (%s%d)", sc > 0 and "+" or "", sc) or ""
-        local stCol = "fffbbf24"
-        if st == "Caution" then
-            stCol = "fff87171"
-        elseif st == "Reliable" or st == "Friend" then
-            stCol = "ff4ade80"
-        end
-        table.insert(parts, string.format("|c%s%s%s|r", stCol, st, scStr))
-    end
-    if hasGuild then
-        if peer.caution > 0 then
-            table.insert(parts, string.format("|cfff87171Guild: %d Caution|r", peer.caution))
-        elseif (peer.reliable + peer.friend) > 0 then
-            table.insert(parts, string.format("|cff4ade80Guild: %d+|r", peer.reliable + peer.friend))
-        else
-            table.insert(parts, string.format("|cfffbbf24Guild: %d rated|r", peer.total))
-        end
+    local st = entry.standing or "Ally"
+    local sc = math.max(-1, math.min(1, tonumber(entry.score) or 0))
+    local scStr = (sc ~= 0) and string.format(" (%s%d)", sc > 0 and "+" or "", sc) or ""
+    local stCol = "fffbbf24"
+    if st == "Caution" then
+        stCol = "fff87171"
+    elseif st == "Reliable" or st == "Friend" then
+        stCol = "ff4ade80"
     end
 
-    tooltip:AddLine("|cfff59e0bAlmanac:|r " .. table.concat(parts, "  ·  "))
-    if hasPersonal and entry.notes and entry.notes[1] and entry.notes[1].text and entry.notes[1].text ~= "" then
+    tooltip:AddLine(string.format("|cfff59e0bAlmanac:|r |c%s%s%s|r", stCol, st, scStr))
+    if entry.notes and entry.notes[1] and entry.notes[1].text and entry.notes[1].text ~= "" then
         local txt = entry.notes[1].text
         if string.len(txt) > 58 then
             txt = string.sub(txt, 1, 55) .. "..."
@@ -1818,8 +1759,8 @@ SlashCmdList["WANDERERSALMANAC"] = function(msg)
             stats.closestCallPct and (stats.closestCallPct .. "%") or "None",
             stats.safeClears or 0,
             stats.selfFound and "Yes" or "No"))
-        print(string.format("  Toggles: Share Ratings=%s, Tooltip Trust=%s, Close-Call Log=%s",
-            tostring(hc.shareRatings), tostring(hc.tooltipTrust ~= false), tostring(hc.closeCallLog)))
+        print(string.format("  Toggles: Tooltip Trust=%s, Close-Call Log=%s",
+            tostring(hc.tooltipTrust ~= false), tostring(hc.closeCallLog)))
         return
     elseif string.lower(trimmed) == "help" then
         print("|cfff59e0bWanderer's Almanac commands:|r")
