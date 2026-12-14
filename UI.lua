@@ -279,14 +279,14 @@ local function GetPopupMenu()
     m:EnableMouseWheel(true)
     m:SetBackdrop({
         bgFile = TEX_DIR .. "TileParchment",
-        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         tile = true,
         tileSize = 128,
-        edgeSize = 10,
+        edgeSize = 12,
         insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
     m:SetBackdropColor(1, 0.98, 0.93, 1)
-    m:SetBackdropBorderColor(0.36, 0.26, 0.14, 1)
+    m:SetBackdropBorderColor(0.32, 0.21, 0.10, 1)
 
     m.rows = {}
     for i = 1, POPUP_MAX_VISIBLE do
@@ -320,8 +320,8 @@ local function GetPopupMenu()
     upBtn:SetSize(16, 16)
     upBtn:SetPoint("TOPRIGHT", m, "TOPRIGHT", -5, -6)
     upBtn:SetBackdrop({
-        bgFile = "Interface\ChatFrame\ChatFrameBackground",
-        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         tile = true, tileSize = 8, edgeSize = 6,
         insets = { left = 1, right = 1, top = 1, bottom = 1 },
     })
@@ -344,8 +344,8 @@ local function GetPopupMenu()
     dnBtn:SetSize(16, 16)
     dnBtn:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -5, 6)
     dnBtn:SetBackdrop({
-        bgFile = "Interface\ChatFrame\ChatFrameBackground",
-        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         tile = true, tileSize = 8, edgeSize = 6,
         insets = { left = 1, right = 1, top = 1, bottom = 1 },
     })
@@ -370,8 +370,8 @@ local function GetPopupMenu()
     sb:SetPoint("TOP", upBtn, "BOTTOM", 0, -2)
     sb:SetPoint("BOTTOM", dnBtn, "TOP", 0, 2)
     sb:SetBackdrop({
-        bgFile = "Interface\ChatFrame\ChatFrameBackground",
-        edgeFile = "Interface\Tooltips\UI-Tooltip-Border",
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         tile = true, tileSize = 8, edgeSize = 6,
         insets = { left = 2, right = 2, top = 2, bottom = 2 },
     })
@@ -553,28 +553,64 @@ end
 
 -- Reusable compact Hardcore Pre-Pull Readiness Card (Hearth, Potions, Escape CD, Durability)
 function ns.CreatePrePullReadinessCard(parent, width)
+    local w = width or 402
     local card = CreateFrame("Frame", nil, parent)
-    card:SetSize(width or 402, 54)
+    card:SetSize(w, 56)
     ns.StyleParchmentCard(card, 0.96)
     card:EnableMouse(true)
 
     local hdr = ns.CreateInkText(card, "GameFontNormalSmall")
     hdr:SetTextColor(0.45, 0.11, 0.09)
-    hdr:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -5)
+    hdr:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -6)
     hdr:SetText("PRE-PULL READINESS")
 
+    local checkPartyBtn = ns.CreateBookButton(card, 74, 16, "Check Party", "soft")
+    checkPartyBtn:SetPoint("TOPRIGHT", card, "TOPRIGHT", -6, -4)
+    checkPartyBtn:SetScript("OnClick", function()
+        if ns.RequestPartyReadiness and ns.RequestPartyReadiness() then
+            print("|cfff59e0bWanderer's Almanac:|r Synced Pre-Pull Readiness with your party.")
+            if card.RefreshReadiness then card:RefreshReadiness() end
+        else
+            print("|cfff59e0bWanderer's Almanac:|r Join a party or raid to sync readiness with groupmates.")
+        end
+    end)
+
     local statusSummary = ns.CreateInkText(card, "GameFontDisableSmall")
-    statusSummary:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, -5)
+    statusSummary:SetPoint("RIGHT", checkPartyBtn, "LEFT", -6, 0)
 
     local row1 = ns.CreateInkText(card, "GameFontHighlightSmall")
     row1:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -4)
-    row1:SetWidth((width or 402) - 16)
+    row1:SetWidth(w - 16)
     row1:SetJustifyH("LEFT")
 
     local row2 = ns.CreateInkText(card, "GameFontHighlightSmall")
     row2:SetPoint("TOPLEFT", row1, "BOTTOMLEFT", 0, -2)
-    row2:SetWidth((width or 402) - 16)
+    row2:SetWidth(w - 16)
     row2:SetJustifyH("LEFT")
+
+    local partyRule = ns.CreateInkRule(card, w - 16)
+    partyRule:SetPoint("TOPLEFT", row2, "BOTTOMLEFT", 0, -5)
+    partyRule:Hide()
+
+    local partyHdr = ns.CreateInkText(card, "GameFontDisableSmall")
+    partyHdr:SetTextColor(0.45, 0.11, 0.09)
+    partyHdr:SetPoint("TOPLEFT", partyRule, "BOTTOMLEFT", 0, -4)
+    partyHdr:SetText("PARTY READINESS")
+    partyHdr:Hide()
+
+    local partyRows = {}
+    for i = 1, 4 do
+        local pr = ns.CreateInkText(card, "GameFontHighlightSmall")
+        pr:SetWidth(w - 16)
+        pr:SetJustifyH("LEFT")
+        if i == 1 then
+            pr:SetPoint("TOPLEFT", partyHdr, "BOTTOMLEFT", 0, -3)
+        else
+            pr:SetPoint("TOPLEFT", partyRows[i - 1], "BOTTOMLEFT", 0, -2)
+        end
+        pr:Hide()
+        partyRows[i] = pr
+    end
 
     function card:RefreshReadiness()
         if not ns.GetPrePullReadiness then return end
@@ -593,6 +629,53 @@ function ns.CreatePrePullReadinessCard(parent, width)
         statusSummary:SetText(allGood and "|cff214a27ALL READY|r" or "|cff9a4e00CHECK GEAR|r")
         row1:SetText(string.format("Hearthstone: %s   ·   Healing Potions: %s", hsTxt, potTxt))
         row2:SetText(string.format("%s: %s   ·   Lowest Gear: %s", r.escapeName, escTxt, durTxt))
+
+        local plist, inGroup = {}, false
+        if ns.GetPartyReadinessList then
+            plist, inGroup = ns.GetPartyReadinessList()
+        end
+        if inGroup then
+            if ns.BroadcastPartyReadiness then ns.BroadcastPartyReadiness(false) end
+            partyRule:Show()
+            partyHdr:Show()
+            if #plist == 0 then
+                partyHdr:SetText("PARTY READINESS (0 addon peers synced)")
+                partyRows[1]:SetTextColor(0.45, 0.34, 0.22)
+                partyRows[1]:SetText("Click Check Party to query addon-using groupmates.")
+                partyRows[1]:Show()
+                for i = 2, 4 do partyRows[i]:Hide() end
+                card:SetHeight(90)
+            else
+                partyHdr:SetText(string.format("PARTY READINESS (%d synced)", #plist))
+                local shown = math.min(#plist, 4)
+                for i = 1, 4 do
+                    local snap = plist[i]
+                    if snap then
+                        local pHs = snap.hearthReady and "|cff214a27HS OK|r"
+                            or string.format("|cff9a4e00HS %dm|r", math.max(1, math.ceil((snap.hearthRemain or 60) / 60)))
+                        local pPot = (snap.potionCount > 0)
+                            and string.format("|cff214a27%dP|r", snap.potionCount)
+                            or "|cff991b1b0P|r"
+                        local pEsc = snap.escapeReady and "|cff214a27Esc OK|r"
+                            or string.format("|cff9a4e00Esc %ds|r", snap.escapeRemain or 0)
+                        local pDurCol = (snap.durabilityPct < 40) and "ff991b1b" or ((snap.durabilityPct < 70) and "ff9a4e00" or "ff214a27")
+                        local pDur = string.format("|c%s%d%%|r", pDurCol, snap.durabilityPct or 100)
+                        partyRows[i]:SetTextColor(0.22, 0.14, 0.08)
+                        partyRows[i]:SetText(string.format("%s: %s · %s · %s · %s",
+                            ns.FormatInkClassName(snap.name, snap.class), pHs, pPot, pEsc, pDur))
+                        partyRows[i]:Show()
+                    else
+                        partyRows[i]:Hide()
+                    end
+                end
+                card:SetHeight(76 + shown * 15)
+            end
+        else
+            partyRule:Hide()
+            partyHdr:Hide()
+            for i = 1, 4 do partyRows[i]:Hide() end
+            card:SetHeight(56)
+        end
     end
 
     card:SetScript("OnEnter", function(self)
@@ -604,6 +687,24 @@ function ns.CreatePrePullReadinessCard(parent, width)
         GameTooltip:AddLine("Healing Potions / Healthstones: " .. tostring(r.potionCount), 1, 1, 1)
         GameTooltip:AddLine(r.escapeName .. ": " .. (r.escapeReady and "Ready" or (r.escapeRemain .. "s cooldown")), 1, 1, 1)
         GameTooltip:AddLine("Lowest Equipped Durability: " .. tostring(r.durabilityPct) .. "%", 1, 1, 1)
+        if ns.GetPartyReadinessList then
+            local plist, inGroup = ns.GetPartyReadinessList()
+            if inGroup and #plist > 0 then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Party Addon Readiness:", 0.96, 0.78, 0.35)
+                for _, snap in ipairs(plist) do
+                    local okAll = snap.hearthReady and snap.potionCount > 0 and snap.escapeReady and snap.durabilityPct >= 50
+                    GameTooltip:AddLine(string.format("  %s: HS %s | %d Pots | %s %s | %d%%",
+                        snap.name,
+                        snap.hearthReady and "OK" or "CD",
+                        snap.potionCount,
+                        snap.escapeName,
+                        snap.escapeReady and "OK" or "CD",
+                        snap.durabilityPct),
+                        okAll and 0.55 or 0.96, okAll and 0.92 or 0.72, okAll and 0.58 or 0.35)
+                end
+            end
+        end
         GameTooltip:Show()
     end)
     card:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -693,7 +794,7 @@ function ns.BuildMainFrame()
     safetyTxt:SetTextColor(0.97, 0.82, 0.45)
 
     local safetyPop = CreateFrame("Frame", "WanderersAlmanacSafetyPopover", f)
-    safetyPop:SetSize(244, 168)
+    safetyPop:SetSize(244, 194)
     safetyPop:SetPoint("TOPRIGHT", safetyBtn, "BOTTOMRIGHT", 0, -4)
     safetyPop:SetFrameStrata("DIALOG")
     safetyPop:SetBackdrop({
@@ -715,6 +816,7 @@ function ns.BuildMainFrame()
 
     local spDefs = {
         { key = "shareRatings", label = "Share Ratings with Guild", scope = "hc" },
+        { key = "tooltipTrust", label = "Player Tooltip Trust Line", scope = "hc" },
         { key = "eliteScanner", label = "Elite / Skull Patrol Scanner", scope = "hc" },
         { key = "closeCallLog", label = "Auto-Log Close Calls (<=20% HP)", scope = "hc" },
         { key = "alertSound",   label = "Scanner Alert Sound", scope = "hc" },
@@ -765,7 +867,7 @@ function ns.BuildMainFrame()
         self:SetBackdropColor(0.28, 0.14, 0.06, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Hardcore Safety Settings", 0.96, 0.78, 0.35)
-        GameTooltip:AddLine("Toggle Guild rating sync, Elite patrol scanner, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
+        GameTooltip:AddLine("Toggle Guild rating sync, Player tooltip trust line, Elite patrol scanner, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     safetyBtn:SetScript("OnLeave", function(self)

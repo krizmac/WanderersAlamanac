@@ -116,6 +116,17 @@ local function Broadcast(payload, delay)
     end
 end
 
+local function BroadcastGroupOnly(payload, delay)
+    if GetNumRaidMembers() > 0 then
+        EnqueueOutbound(payload, "RAID", nil, delay)
+        return true
+    elseif GetNumPartyMembers() > 0 then
+        EnqueueOutbound(payload, "PARTY", nil, delay)
+        return true
+    end
+    return false
+end
+
 -- Directed packets (join requests, invites) must reach exactly one player.
 -- Addon whispers are invisible, binary-safe and not level restricted, so they
 -- work for under-15 members where visible whisper rules may not.
@@ -532,6 +543,51 @@ function ns.QueryPeerRatings(targetName)
     return true
 end
 
+local lastReadinessSendAt = 0
+local lastReadinessReqAt = 0
+
+local function BuildReadinessPayload()
+    if not ns.GetPrePullReadiness then return nil end
+    local r = ns.GetPrePullReadiness()
+    local _, engClass = UnitClass("player")
+    return table.concat({
+        "RDY",
+        r.hearthReady and "1" or "0",
+        tostring(tonumber(r.hearthRemain) or 0),
+        tostring(tonumber(r.potionCount) or 0),
+        SanitizeField(r.escapeName or "Escape", 20),
+        r.escapeReady and "1" or "0",
+        tostring(tonumber(r.escapeRemain) or 0),
+        tostring(tonumber(r.durabilityPct) or 100),
+        SanitizeField(engClass or "WARRIOR", 14),
+    }, WIRE_DELIM)
+end
+
+function ns.BroadcastPartyReadiness(force)
+    if (GetNumRaidMembers() or 0) == 0 and (GetNumPartyMembers() or 0) == 0 then
+        return false
+    end
+    local now = GetTime()
+    if not force and (now - lastReadinessSendAt) < 8 then return false end
+    local payload = BuildReadinessPayload()
+    if not payload then return false end
+    lastReadinessSendAt = now
+    return BroadcastGroupOnly(payload, force and 0 or 0.3)
+end
+
+function ns.RequestPartyReadiness()
+    if (GetNumRaidMembers() or 0) == 0 and (GetNumPartyMembers() or 0) == 0 then
+        return false
+    end
+    local now = GetTime()
+    if (now - lastReadinessReqAt) >= 6 then
+        lastReadinessReqAt = now
+        BroadcastGroupOnly("RDYQ", 0)
+    end
+    ns.BroadcastPartyReadiness(true)
+    return true
+end
+
 -- ---------------------------------------------------------------------------
 -- Public broadcasts
 -- ---------------------------------------------------------------------------
@@ -736,6 +792,34 @@ local function HandleProtocolPayload(body, sender, sourceLabel)
                 tostring(time()),
             }, WIRE_DELIM)
             Whisper(sender, reply, 0.3 + math.random() * 0.8)
+        end
+        return
+    elseif kind == "RDY" then
+        -- Silent party/raid Pre-Pull Readiness snapshot authenticated by sender envelope
+        if sourceLabel ~= "PARTY" and sourceLabel ~= "RAID" and sourceLabel ~= "WHISPER" then return end
+        local who = ns.ShortPlayerName and ns.ShortPlayerName(sender) or sender
+        local myShort = ns.ShortPlayerName and ns.ShortPlayerName(me) or me
+        if not who or who == "" or string.lower(who) == string.lower(myShort or "") then return end
+        if ns.RecordPartyReadiness then
+            ns.RecordPartyReadiness(who, {
+                hearthReady = (f1 == "1"),
+                hearthRemain = tonumber(f2) or 0,
+                potionCount = tonumber(f3) or 0,
+                escapeName = (f4 and f4 ~= "") and f4 or "Escape",
+                escapeReady = (f5 == "1"),
+                escapeRemain = tonumber(f6) or 0,
+                durabilityPct = tonumber(f7) or 100,
+                class = (f8 and f8 ~= "") and f8 or "WARRIOR",
+            })
+            ScheduleRefresh()
+        end
+        return
+    elseif kind == "RDYQ" then
+        if not sender or sender == "" or sender == me then return end
+        if (GetNumRaidMembers() or 0) == 0 and (GetNumPartyMembers() or 0) == 0 then return end
+        local reply = BuildReadinessPayload()
+        if reply then
+            BroadcastGroupOnly(reply, 0.2 + math.random() * 0.6)
         end
         return
     elseif kind == "J" then

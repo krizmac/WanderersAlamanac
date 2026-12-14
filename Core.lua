@@ -1,6 +1,6 @@
 -- Wanderer's Almanac Core.lua (World of Warcraft 3.3.5a / Interface 30300)
 local addonName, ns = ...
-ns.Version = "1.7.0"
+ns.Version = "1.6.1"
 ns.DungeonListings = ns.DungeonListings or {}
 ns.WorldListings = ns.WorldListings or {}
 
@@ -720,6 +720,7 @@ local function EnsureDB()
     if hc.eliteScanner == nil then hc.eliteScanner = true end
     if hc.closeCallLog == nil then hc.closeCallLog = true end
     if hc.alertSound == nil then hc.alertSound = true end
+    if hc.tooltipTrust == nil then hc.tooltipTrust = true end
 
     WanderersAlmanacCharDB = WanderersAlmanacCharDB or {}
     WanderersAlmanacCharDB.scrapbook = WanderersAlmanacCharDB.scrapbook or {}
@@ -1063,6 +1064,140 @@ function ns.RatePlayerQuick(playerName, standing, scoreDelta, quickNote)
     end
     if ns.RefreshActiveTab then ns.RefreshActiveTab() end
     return true
+end
+
+-- ========== Party Readiness Sync Store ==========
+ns.PartyReadiness = ns.PartyReadiness or {}
+local PARTY_READINESS_TTL = 600 -- 10 min
+
+function ns.RecordPartyReadiness(senderName, data)
+    local short = ns.ShortPlayerName(senderName)
+    local meShort = ns.ShortPlayerName(UnitName("player") or "")
+    if short == "" or string.lower(short) == string.lower(meShort) then return false end
+    if type(data) ~= "table" then return false end
+    local key = string.lower(short)
+    ns.PartyReadiness[key] = {
+        name = short,
+        class = (data.class and data.class ~= "") and data.class or "WARRIOR",
+        hearthReady = data.hearthReady and true or false,
+        hearthRemain = tonumber(data.hearthRemain) or 0,
+        potionCount = tonumber(data.potionCount) or 0,
+        escapeName = (data.escapeName and data.escapeName ~= "") and data.escapeName or "Escape",
+        escapeReady = data.escapeReady and true or false,
+        escapeRemain = tonumber(data.escapeRemain) or 0,
+        durabilityPct = tonumber(data.durabilityPct) or 100,
+        updatedAt = time(),
+    }
+    return true
+end
+
+function ns.GetPartyReadinessList()
+    local numRaid = GetNumRaidMembers() or 0
+    local numParty = GetNumPartyMembers() or 0
+    local inGroup = (numRaid > 0 or numParty > 0)
+    if not inGroup then
+        return {}, false
+    end
+
+    local members = {}
+    local meLower = string.lower(ns.ShortPlayerName(UnitName("player") or ""))
+    if numRaid > 0 then
+        for i = 1, numRaid do
+            local n = UnitName("raid" .. i)
+            if n and n ~= "" then
+                local k = string.lower(ns.ShortPlayerName(n))
+                if k ~= meLower then members[k] = true end
+            end
+        end
+    else
+        for i = 1, numParty do
+            local n = UnitName("party" .. i)
+            if n and n ~= "" then
+                local k = string.lower(ns.ShortPlayerName(n))
+                if k ~= meLower then members[k] = true end
+            end
+        end
+    end
+
+    local now = time()
+    local list = {}
+    for key, snap in pairs(ns.PartyReadiness) do
+        if not members[key] or (now - (snap.updatedAt or 0)) > PARTY_READINESS_TTL then
+            ns.PartyReadiness[key] = nil
+        else
+            table.insert(list, snap)
+        end
+    end
+    table.sort(list, function(a, b) return (a.name or "") < (b.name or "") end)
+    return list, true
+end
+
+-- ========== Player Tooltip Trust Line (GameTooltip Hook) ==========
+local tooltipTrustHooked = false
+
+local function AppendAlmanacTooltipTrust(tooltip)
+    if not tooltip or not tooltip.GetUnit then return end
+    local hc = ns.GetHCSettings and ns.GetHCSettings()
+    if hc and hc.tooltipTrust == false then return end
+
+    local _, unit = tooltip:GetUnit()
+    if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then
+        return
+    end
+    local rawName = UnitName(unit)
+    local short = ns.ShortPlayerName(rawName)
+    if short == "" then return end
+
+    local entry = ns.FindJournalEntry(short)
+    local peer = ns.GetPeerRatingSummary(short)
+
+    local hasPersonal = entry and (
+        entry.hasBeenRated
+        or (entry.standing and entry.standing ~= "Ally")
+        or (entry.score and entry.score ~= 0)
+        or (entry.notes and #entry.notes > 0)
+    )
+    local hasGuild = peer and peer.total > 0
+    if not hasPersonal and not hasGuild then return end
+
+    local parts = {}
+    if hasPersonal then
+        local st = entry.standing or "Ally"
+        local sc = tonumber(entry.score) or 0
+        local scStr = (sc ~= 0) and string.format(" (%s%d)", sc > 0 and "+" or "", sc) or ""
+        local stCol = "fffbbf24"
+        if st == "Caution" then
+            stCol = "fff87171"
+        elseif st == "Reliable" or st == "Friend" then
+            stCol = "ff4ade80"
+        end
+        table.insert(parts, string.format("|c%s%s%s|r", stCol, st, scStr))
+    end
+    if hasGuild then
+        if peer.caution > 0 then
+            table.insert(parts, string.format("|cfff87171Guild: %d Caution|r", peer.caution))
+        elseif (peer.reliable + peer.friend) > 0 then
+            table.insert(parts, string.format("|cff4ade80Guild: %d+|r", peer.reliable + peer.friend))
+        else
+            table.insert(parts, string.format("|cfffbbf24Guild: %d rated|r", peer.total))
+        end
+    end
+
+    tooltip:AddLine("|cfff59e0bAlmanac:|r " .. table.concat(parts, "  ·  "))
+    if hasPersonal and entry.notes and entry.notes[1] and entry.notes[1].text and entry.notes[1].text ~= "" then
+        local txt = entry.notes[1].text
+        if string.len(txt) > 58 then
+            txt = string.sub(txt, 1, 55) .. "..."
+        end
+        tooltip:AddLine("  Note: " .. txt, 0.88, 0.82, 0.68, true)
+    end
+    tooltip:Show()
+end
+
+function ns.InstallTooltipTrustHook()
+    if tooltipTrustHooked or not GameTooltip then return end
+    tooltipTrustHooked = true
+    GameTooltip:HookScript("OnTooltipSetUnit", AppendAlmanacTooltipTrust)
 end
 
 function ns.RecordGroupedUnit(unit, customNote)
@@ -1485,6 +1620,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         EnsureDB()
         ns.BuildMainFrame()
         if ns.BuildMinimapButton then ns.BuildMinimapButton() end
+        if ns.InstallTooltipTrustHook then ns.InstallTooltipTrustHook() end
         print("|cfff59e0bWanderer's Almanac|r ready. Click your minimap book or type |cff38bdf8/almanac|r.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         EnsureInitialScrapbookEntry()
@@ -1545,6 +1681,11 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
     elseif event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" then
         ns.ScanCurrentGroup()
         RecordActiveSubzone()
+        if (GetNumPartyMembers() or 0) > 0 or (GetNumRaidMembers() or 0) > 0 then
+            if ns.BroadcastPartyReadiness then ns.BroadcastPartyReadiness(false) end
+        else
+            wipe(ns.PartyReadiness)
+        end
         if ns.RefreshActiveTab then ns.RefreshActiveTab() end
     elseif event == "GUILD_ROSTER_UPDATE" then
         ns.RefreshGuildRosterCache()
@@ -1700,8 +1841,8 @@ SlashCmdList["WANDERERSALMANAC"] = function(msg)
             stats.closestCallPct and (stats.closestCallPct .. "%") or "None",
             stats.safeClears or 0,
             stats.selfFound and "Yes" or "No"))
-        print(string.format("  Toggles: Share Ratings=%s, Elite Scanner=%s, Close-Call Log=%s, Alert Sound=%s",
-            tostring(hc.shareRatings), tostring(hc.eliteScanner), tostring(hc.closeCallLog), tostring(hc.alertSound)))
+        print(string.format("  Toggles: Share Ratings=%s, Tooltip Trust=%s, Elite Scanner=%s, Close-Call Log=%s, Alert Sound=%s",
+            tostring(hc.shareRatings), tostring(hc.tooltipTrust ~= false), tostring(hc.eliteScanner), tostring(hc.closeCallLog), tostring(hc.alertSound)))
         return
     elseif string.lower(trimmed) == "help" then
         print("|cfff59e0bWanderer's Almanac commands:|r")
