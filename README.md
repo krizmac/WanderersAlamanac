@@ -12,30 +12,6 @@ Hardcore-ready companion spellbook addon featuring Dungeon LFG & safe-level brac
 
 ## Changelog
 
-### v1.6.1 (2026-12-14)
-- Updated Core.lua, Tab_PlayerJournal.lua, UI.lua, WanderersAlmanac.toc.
-- **Files updated:** `Core.lua`, `Tab_PlayerJournal.lua`, `UI.lua`, `WanderersAlmanac.toc`
-
-### v1.6.1 (2026-12-13)
-- Updated Comm.lua, Core.lua, Textures/BookBgBL.tga, Textures/BookBgBR.tga, Textures/BookBgTL.tga, Textures/BookBgTR.tga, UI.lua, WanderersAlmanac.toc.
-- **Files updated:** `Comm.lua`, `Core.lua`, `Textures/BookBgBL.tga`, `Textures/BookBgBR.tga`, `Textures/BookBgTL.tga`, `Textures/BookBgTR.tga`, `UI.lua`, `WanderersAlmanac.toc`
-
-### v1.7.0 (2026-12-13)
-- Updated Comm.lua, Core.lua, Tab_DungeonLFG.lua, Tab_PlayerJournal.lua, Tab_Scrapbook.lua, Tab_WorldLFM.lua, UI.lua, WanderersAlmanac.toc.
-- **Files updated:** `Comm.lua`, `Core.lua`, `Tab_DungeonLFG.lua`, `Tab_PlayerJournal.lua`, `Tab_Scrapbook.lua`, `Tab_WorldLFM.lua`, `UI.lua`, `WanderersAlmanac.toc`
-
-### v1.6.5 (2026-12-13)
-- Maintenance release.
-
-### v1.6.4 (2026-12-13)
-- Maintenance release.
-
-### v1.6.3 (2026-12-13)
-- Maintenance release.
-
-### v1.6.2 (2026-12-13)
-- Maintenance release.
-
 ### v1.6.1 (2026-12-13)
 - Updated Comm.lua, Core.lua, Tab_DungeonLFG.lua, Tab_PlayerJournal.lua, Tab_Scrapbook.lua, Tab_WorldLFM.lua, Textures/BookBgBL.tga, Textures/BookBgBR.tga, Textures/BookBgTL.tga, Textures/BookBgTR.tga, UI.lua, WanderersAlmanac.toc.
 - **Files updated:** `Comm.lua`, `Core.lua`, `Tab_DungeonLFG.lua`, `Tab_PlayerJournal.lua`, `Tab_Scrapbook.lua`, `Tab_WorldLFM.lua`, `Textures/BookBgBL.tga`, `Textures/BookBgBR.tga`, `Textures/BookBgTL.tga`, `Textures/BookBgTR.tga`, `UI.lua`, `WanderersAlmanac.toc`
