@@ -1,6 +1,6 @@
 -- Wanderer's Almanac Core.lua (World of Warcraft 3.3.5a / Interface 30300)
 local addonName, ns = ...
-ns.Version = "1.6.2"
+ns.Version = "1.7.1"
 ns.DungeonListings = ns.DungeonListings or {}
 ns.WorldListings = ns.WorldListings or {}
 
@@ -724,6 +724,7 @@ local function EnsureDB()
         end
     end
     WanderersAlmanacDB.peerRatings = nil
+    WanderersAlmanacDB.dungeonNotes = WanderersAlmanacDB.dungeonNotes or {}
     WanderersAlmanacDB.settings = WanderersAlmanacDB.settings or {
         autoLogParty = true,
         autoLogMilestones = true,

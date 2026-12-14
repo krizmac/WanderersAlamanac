@@ -1,14 +1,15 @@
 ## Interface: 30300
 ## Title: Wanderer's Almanac
-## Notes: Hardcore Dungeon LFG, Open-World Groups, Guild Peer Ratings, Pre-Pull Readiness, and Best Moments Journal
+## Notes: Hardcore Dungeon Finder & Guide, Open-World Groups, Personal Player Ratings, Pre-Pull Readiness, and Best Moments Journal
 ## Author: Wayfarer
-## Version: 1.6.2
+## Version: 1.7.1
 ## SavedVariables: WanderersAlmanacDB
 ## SavedVariablesPerCharacter: WanderersAlmanacCharDB
 
 Core.lua
 Comm.lua
 UI.lua
+DungeonGuideData.lua
 Tab_DungeonLFG.lua
 Tab_WorldLFM.lua
 Tab_PlayerJournal.lua

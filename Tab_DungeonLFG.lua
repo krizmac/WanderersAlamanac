@@ -135,43 +135,129 @@ local function BuildDungeonMenuItems()
     return out
 end
 
-function ns.BuildDungeonTab(leftPage, rightPage)
-    local headingL = ns.CreateInkHeading(leftPage, "Dungeons")
-    headingL:SetPoint("TOPLEFT", leftPage, "TOPLEFT", 0, 0)
-    local subTag = ns.CreateInkText(leftPage, "GameFontDisableSmall")
-    subTag:SetTextColor(0.42, 0.31, 0.21)
-    subTag:SetPoint("TOPRIGHT", leftPage, "TOPRIGHT", 0, -4)
-    subTag:SetText("Guild Network")
+local function SendTipToPartyOrLocal(dungeonName, text)
+    local clean = strtrim(tostring(text or ""))
+    if clean == "" then return end
+    local msg = "[Almanac - " .. tostring(dungeonName or "Dungeon") .. "] " .. clean
+    if string.len(msg) > 250 then
+        msg = string.sub(msg, 1, 247) .. "..."
+    end
+    if GetNumRaidMembers() > 0 then
+        SendChatMessage(msg, "RAID")
+    elseif GetNumPartyMembers() > 0 then
+        SendChatMessage(msg, "PARTY")
+    else
+        print("|cfff59e0b" .. msg .. "|r  |cff9ca3af(Join a party to share in /p)|r")
+    end
+end
 
-    local ruleL = ns.CreateInkRule(leftPage, 404)
-    ruleL:SetPoint("TOPLEFT", headingL, "BOTTOMLEFT", 0, -5)
+local function IsInSelectedDungeon(dungeonName)
+    local curZone = strtrim(GetRealZoneText() or "")
+    if curZone == "" or not dungeonName or dungeonName == "" then return false end
+    local a = string.lower(curZone)
+    local b = string.lower(dungeonName)
+    if a == b then return true end
+    if string.find(b, a, 1, true) or string.find(a, b, 1, true) then return true end
+    return false
+end
 
-    local subL = ns.CreateInkText(leftPage, "GameFontHighlightSmall")
-    subL:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -7)
+local mapZoomFrame = nil
+local function EnsureMapZoomFrame()
+    if mapZoomFrame then return mapZoomFrame end
+    local z = CreateFrame("Frame", "WanderersAlmanacMapZoomFrame", UIParent)
+    z:SetSize(640, 446)
+    z:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+    z:SetFrameStrata("FULLSCREEN_DIALOG")
+    z:SetFrameLevel(240)
+    z:SetToplevel(true)
+    z:SetClampedToScreen(true)
+    z:EnableMouse(true)
+    z:SetMovable(true)
+    z:RegisterForDrag("LeftButton")
+    z:SetScript("OnDragStart", z.StartMoving)
+    z:SetScript("OnDragStop", z.StopMovingOrSizing)
+    z:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    z:SetBackdropColor(0.11, 0.07, 0.04, 0.98)
+    z:SetBackdropBorderColor(0.74, 0.56, 0.26, 1)
+    z:Hide()
+
+    if UISpecialFrames then
+        table.insert(UISpecialFrames, "WanderersAlmanacMapZoomFrame")
+    end
+
+    z.title = z:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    z.title:SetPoint("TOPLEFT", z, "TOPLEFT", 14, -10)
+    z.title:SetTextColor(0.96, 0.83, 0.56)
+
+    z.sub = z:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    z.sub:SetPoint("TOPLEFT", z.title, "BOTTOMLEFT", 0, -2)
+    z.sub:SetTextColor(0.84, 0.76, 0.62)
+
+    local closeBtn = ns.CreateBookButton(z, 24, 22, "X", "crimson")
+    closeBtn:SetPoint("TOPRIGHT", z, "TOPRIGHT", -10, -10)
+    closeBtn:SetScript("OnClick", function() z:Hide() end)
+
+    local mapHolder = CreateFrame("Frame", nil, z)
+    mapHolder:SetSize(616, 350)
+    mapHolder:SetPoint("TOP", z, "TOP", 0, -44)
+    mapHolder:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 12, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    mapHolder:SetBackdropColor(0.08, 0.05, 0.03, 1)
+    mapHolder:SetBackdropBorderColor(0.42, 0.29, 0.14, 1)
+
+    z.tex = mapHolder:CreateTexture(nil, "ARTWORK")
+    z.tex:SetPoint("TOPLEFT", mapHolder, "TOPLEFT", 4, -4)
+    z.tex:SetPoint("BOTTOMRIGHT", mapHolder, "BOTTOMRIGHT", -4, 4)
+
+    z.prevBtn = ns.CreateBookButton(z, 68, 22, "< Prev", "parchment")
+    z.prevBtn:SetPoint("BOTTOMLEFT", z, "BOTTOMLEFT", 14, 12)
+
+    z.nextBtn = ns.CreateBookButton(z, 68, 22, "Next >", "parchment")
+    z.nextBtn:SetPoint("BOTTOMRIGHT", z, "BOTTOMRIGHT", -14, 12)
+
+    z.floorTxt = z:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    z.floorTxt:SetPoint("BOTTOM", z, "BOTTOM", 0, 17)
+    z.floorTxt:SetTextColor(0.96, 0.83, 0.56)
+
+    mapZoomFrame = z
+    return z
+end
+
+local function BuildFinderPages(finderLeft, finderRight, state, onRefreshAll)
+    local subL = ns.CreateInkText(finderLeft, "GameFontHighlightSmall")
+    subL:SetPoint("TOPLEFT", finderLeft, "TOPLEFT", 0, 0)
     subL:SetWidth(400)
     subL:SetJustifyH("LEFT")
     subL:SetText("Inscribed calls travel silently as addon messages to your guild and group. Nothing is posted to chat and it works at any level.")
 
-    local selectedDungeon = "Pit of Saron"
-    local selectedDiff = "Heroic"
+    local selectedDiff = "Normal"
     local selectedType = "LFM"
     local typeFilter = "All"
     local roleFilter = "All"
     local roles = { Tank = true, Healer = true, DPS = false }
 
-    local dLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
+    local dLbl = ns.CreateInkText(finderLeft, "GameFontNormalSmall")
     dLbl:SetTextColor(0.36, 0.27, 0.17)
     dLbl:SetPoint("TOPLEFT", subL, "BOTTOMLEFT", 0, -12)
     dLbl:SetText("INSTANCE OR RAID")
 
-    local hcBracketTxt = ns.CreateInkText(leftPage, "GameFontDisableSmall")
+    local hcBracketTxt = ns.CreateInkText(finderLeft, "GameFontDisableSmall")
     hcBracketTxt:SetWidth(402)
     hcBracketTxt:SetJustifyH("LEFT")
 
     local function UpdateHCBracket()
         if not ns.EvaluateDungeonSafety then return end
         local myLvl = UnitLevel("player") or 0
-        local _, statusLbl, colHex, minS, maxS = ns.EvaluateDungeonSafety(selectedDungeon, myLvl, selectedDiff)
+        local _, statusLbl, colHex, minS, maxS = ns.EvaluateDungeonSafety(state.dungeon, myLvl, selectedDiff)
         if minS then
             local rangeStr = (minS == maxS) and ("Lv " .. minS) or string.format("Lv %d-%d", minS, maxS)
             hcBracketTxt:SetText(string.format("HC Safe Bracket: %s  ·  Your Lv %d: |c%s%s|r", rangeStr, myLvl, colHex, statusLbl))
@@ -180,33 +266,31 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         end
     end
 
-    local dungeonDrop = ns.CreateBookDropdown(leftPage, 402, 24, selectedDungeon, BuildDungeonMenuItems, function(val)
-        selectedDungeon = val
-        UpdateHCBracket()
+    local dungeonDrop = ns.CreateBookDropdown(finderLeft, 402, 24, state.dungeon, BuildDungeonMenuItems, function(val)
+        state.SetDungeon(val)
     end)
     dungeonDrop:SetPoint("TOPLEFT", dLbl, "BOTTOMLEFT", 0, -4)
     hcBracketTxt:SetPoint("TOPLEFT", dungeonDrop, "BOTTOMLEFT", 2, -4)
-    UpdateHCBracket()
 
-    local diffLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
+    local diffLbl = ns.CreateInkText(finderLeft, "GameFontNormalSmall")
     diffLbl:SetTextColor(0.36, 0.27, 0.17)
     diffLbl:SetPoint("TOPLEFT", hcBracketTxt, "BOTTOMLEFT", -2, -6)
     diffLbl:SetText("DIFFICULTY")
 
-    local typeLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
+    local typeLbl = ns.CreateInkText(finderLeft, "GameFontNormalSmall")
     typeLbl:SetTextColor(0.36, 0.27, 0.17)
     typeLbl:SetPoint("TOPLEFT", hcBracketTxt, "BOTTOMLEFT", 204, -6)
     typeLbl:SetText("NOTICE TYPE")
 
-    local diffDrop = ns.CreateBookDropdown(leftPage, 194, 24, selectedDiff, { "Normal", "Heroic", "10-Man", "25-Man" }, function(val)
+    local diffDrop = ns.CreateBookDropdown(finderLeft, 194, 24, selectedDiff, { "Normal", "Heroic", "10-Man", "25-Man" }, function(val)
         selectedDiff = val
         UpdateHCBracket()
     end)
     diffDrop:SetPoint("TOPLEFT", diffLbl, "BOTTOMLEFT", 0, -4)
 
-    local lfgBtn = ns.CreateBookButton(leftPage, 96, 24, "LFG", "parchment")
+    local lfgBtn = ns.CreateBookButton(finderLeft, 96, 24, "LFG", "parchment")
     lfgBtn:SetPoint("TOPLEFT", typeLbl, "BOTTOMLEFT", 0, -4)
-    local lfmBtn = ns.CreateBookButton(leftPage, 96, 24, "LFM", "primary")
+    local lfmBtn = ns.CreateBookButton(finderLeft, 96, 24, "LFM", "primary")
     lfmBtn:SetPoint("LEFT", lfgBtn, "RIGHT", 4, 0)
 
     local function SyncTypeButtons()
@@ -216,14 +300,14 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     lfgBtn:SetScript("OnClick", function() selectedType = "LFG"; SyncTypeButtons() end)
     lfmBtn:SetScript("OnClick", function() selectedType = "LFM"; SyncTypeButtons() end)
 
-    local roleLabel = ns.CreateInkText(leftPage, "GameFontNormalSmall")
+    local roleLabel = ns.CreateInkText(finderLeft, "GameFontNormalSmall")
     roleLabel:SetTextColor(0.36, 0.27, 0.17)
     roleLabel:SetPoint("TOPLEFT", diffDrop, "BOTTOMLEFT", 0, -12)
     roleLabel:SetText("ROLES NEEDED OR OFFERED")
 
     local prevAnchor = nil
     for _, roleName in ipairs({ "Tank", "Healer", "DPS" }) do
-        local chk = CreateFrame("CheckButton", "WanderersAlmanacRoleChk_" .. roleName, leftPage, "UICheckButtonTemplate")
+        local chk = CreateFrame("CheckButton", "WanderersAlmanacRoleChk_" .. roleName, finderLeft, "UICheckButtonTemplate")
         chk:SetSize(22, 22)
         if not prevAnchor then
             chk:SetPoint("TOPLEFT", roleLabel, "BOTTOMLEFT", -2, -4)
@@ -231,7 +315,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             chk:SetPoint("LEFT", prevAnchor, "RIGHT", 22, 0)
         end
         chk:SetChecked(roles[roleName])
-        local lbl = ns.CreateInkText(leftPage, "GameFontHighlightSmall")
+        local lbl = ns.CreateInkText(finderLeft, "GameFontHighlightSmall")
         lbl:SetPoint("LEFT", chk, "RIGHT", 3, 0)
         lbl:SetText(roleName)
         chk:SetScript("OnClick", function(self)
@@ -240,49 +324,47 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         prevAnchor = lbl
     end
 
-    local noteLbl = ns.CreateInkText(leftPage, "GameFontNormalSmall")
+    local noteLbl = ns.CreateInkText(finderLeft, "GameFontNormalSmall")
     noteLbl:SetTextColor(0.36, 0.27, 0.17)
     noteLbl:SetPoint("TOPLEFT", roleLabel, "BOTTOMLEFT", 0, -34)
     noteLbl:SetText("MARGIN NOTE")
 
-    local noteBox = ns.CreateBookInput(leftPage, 402, 24, "Role, GearScore, or run notes...")
+    local noteBox = ns.CreateBookInput(finderLeft, 402, 24, "Role, GearScore, or run notes...")
     noteBox:SetPoint("TOPLEFT", noteLbl, "BOTTOMLEFT", 0, -4)
     noteBox:SetText("Fresh run, chill group, ready to summon")
 
-    local postBtn = ns.CreateBookButton(leftPage, 196, 26, "+ Inscribe & Sync", "primary")
+    local postBtn = ns.CreateBookButton(finderLeft, 196, 26, "+ Inscribe & Sync", "primary")
     postBtn:SetPoint("TOPLEFT", noteBox, "BOTTOMLEFT", 0, -12)
 
-    local syncBtn = ns.CreateBookButton(leftPage, 96, 26, "Sync Now", "parchment")
+    local syncBtn = ns.CreateBookButton(finderLeft, 96, 26, "Sync Now", "parchment")
     syncBtn:SetPoint("LEFT", postBtn, "RIGHT", 6, 0)
 
-    local guildBtn = ns.CreateBookButton(leftPage, 98, 26, "Post /Guild", "soft")
+    local guildBtn = ns.CreateBookButton(finderLeft, 98, 26, "Post /Guild", "soft")
     guildBtn:SetPoint("LEFT", syncBtn, "RIGHT", 6, 0)
 
-    local readinessCard = ns.CreatePrePullReadinessCard and ns.CreatePrePullReadinessCard(leftPage, 402) or nil
+    local readinessCard = ns.CreatePrePullReadinessCard and ns.CreatePrePullReadinessCard(finderLeft, 402) or nil
     if readinessCard then
         readinessCard:SetPoint("TOPLEFT", postBtn, "BOTTOMLEFT", 0, -12)
     end
 
     -- Right Page: Active Calls + Search + Type/Role Filters
-    local headingR = ns.CreateInkHeading(rightPage, "Active Calls")
-    headingR:SetPoint("TOPLEFT", rightPage, "TOPLEFT", 0, 0)
-    local countR = ns.CreateInkText(rightPage, "GameFontDisableSmall")
+    local headingR = ns.CreateInkHeading(finderRight, "Active Calls")
+    headingR:SetPoint("TOPLEFT", finderRight, "TOPLEFT", 0, 0)
+    local countR = ns.CreateInkText(finderRight, "GameFontDisableSmall")
     countR:SetTextColor(0.42, 0.31, 0.21)
-    countR:SetPoint("TOPRIGHT", rightPage, "TOPRIGHT", 0, -4)
+    countR:SetPoint("TOPRIGHT", finderRight, "TOPRIGHT", 0, -4)
 
-    local ruleR = ns.CreateInkRule(rightPage, 404)
+    local ruleR = ns.CreateInkRule(finderRight, 404)
     ruleR:SetPoint("TOPLEFT", headingR, "BOTTOMLEFT", 0, -5)
 
-    local searchBox = ns.CreateBookInput(rightPage, 402, 22, "Filter dungeon, player, or role...")
+    local searchBox = ns.CreateBookInput(finderRight, 402, 22, "Filter dungeon, player, or role...")
     searchBox:SetPoint("TOPLEFT", ruleR, "BOTTOMLEFT", 0, -7)
-    searchBox:HookScript("OnTextChanged", function()
-        if leftPage.Refresh then leftPage:Refresh() end
-    end)
+    searchBox:HookScript("OnTextChanged", function() onRefreshAll() end)
 
     local typePills = {}
     local typeAnchor = nil
     for _, tName in ipairs({ "All", "LFM", "LFG" }) do
-        local p = ns.CreateBookButton(rightPage, 38, 18, tName, tName == "All" and "primary" or "soft")
+        local p = ns.CreateBookButton(finderRight, 38, 18, tName, tName == "All" and "primary" or "soft")
         if not typeAnchor then
             p:SetPoint("TOPLEFT", searchBox, "BOTTOMLEFT", 0, -6)
         else
@@ -293,7 +375,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             for k, btn in pairs(typePills) do
                 ns.SetButtonPalette(btn, k == typeFilter and "primary" or "soft")
             end
-            leftPage:Refresh()
+            onRefreshAll()
         end)
         typePills[tName] = p
         typeAnchor = p
@@ -303,7 +385,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     local roleAnchor = nil
     for _, rName in ipairs({ "All", "Tank", "Healer", "DPS" }) do
         local w = rName == "All" and 56 or 46
-        local p = ns.CreateBookButton(rightPage, w, 18, rName == "All" and "Any Role" or rName, rName == "All" and "active" or "soft")
+        local p = ns.CreateBookButton(finderRight, w, 18, rName == "All" and "Any Role" or rName, rName == "All" and "active" or "soft")
         if not roleAnchor then
             p:SetPoint("LEFT", typeAnchor, "RIGHT", 12, 0)
         else
@@ -314,17 +396,16 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             for k, btn in pairs(rolePills) do
                 ns.SetButtonPalette(btn, k == roleFilter and "active" or "soft")
             end
-            leftPage:Refresh()
+            onRefreshAll()
         end)
         rolePills[rName] = p
         roleAnchor = p
     end
 
-    -- Extra filters: My Role (talent-aware, right-click to switch) + Freshness
     local needsMyRole = false
     local freshnessFilter = "All"
 
-    local myRoleBtn = ns.CreateBookButton(rightPage, 118, 18, "My Role", "soft")
+    local myRoleBtn = ns.CreateBookButton(finderRight, 118, 18, "My Role", "soft")
     myRoleBtn:SetPoint("TOPLEFT", typePills["All"], "BOTTOMLEFT", 0, -5)
     myRoleBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     local function UpdateMyRoleLabel()
@@ -336,11 +417,11 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         if button == "RightButton" then
             if ns.CyclePlayerRole then ns.CyclePlayerRole() end
             UpdateMyRoleLabel()
-            leftPage:Refresh()
+            onRefreshAll()
         else
             needsMyRole = not needsMyRole
             UpdateMyRoleLabel()
-            leftPage:Refresh()
+            onRefreshAll()
         end
     end)
     myRoleBtn:SetScript("OnEnter", function(self)
@@ -356,7 +437,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     local freshAnchor = nil
     for _, fName in ipairs({ "All", "15m", "30m" }) do
         local label = fName == "All" and "Any Age" or ("<" .. fName)
-        local p = ns.CreateBookButton(rightPage, fName == "All" and 54 or 42, 18, label, fName == "All" and "active" or "soft")
+        local p = ns.CreateBookButton(finderRight, fName == "All" and 54 or 42, 18, label, fName == "All" and "active" or "soft")
         if not freshAnchor then
             p:SetPoint("LEFT", myRoleBtn, "RIGHT", 10, 0)
         else
@@ -367,16 +448,16 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             for k, btn in pairs(freshPills) do
                 ns.SetButtonPalette(btn, k == freshnessFilter and "active" or "soft")
             end
-            leftPage:Refresh()
+            onRefreshAll()
         end)
         freshPills[fName] = p
         freshAnchor = p
     end
 
-    local scroll, content = ns.CreateScrollList(rightPage, 404, 408)
+    local scroll, content = ns.CreateScrollList(finderRight, 404, 408)
     scroll:SetPoint("TOPLEFT", myRoleBtn, "BOTTOMLEFT", 0, -6)
 
-    local emptyTxt = ns.CreateInkText(rightPage, "GameFontHighlightSmall")
+    local emptyTxt = ns.CreateInkText(finderRight, "GameFontHighlightSmall")
     emptyTxt:SetPoint("TOP", scroll, "TOP", 0, -40)
     emptyTxt:SetTextColor(0.45, 0.34, 0.22)
     emptyTxt:SetText("No active dungeon notices match your filter.")
@@ -394,7 +475,7 @@ function ns.BuildDungeonTab(leftPage, rightPage)
             authorClass = engClass or "WARRIOR",
             authorLevel = UnitLevel("player") or 0,
             authorRace = engRace,
-            dungeon = selectedDungeon,
+            dungeon = state.dungeon,
             difficulty = selectedDiff,
             listingType = selectedType,
             rolesText = #activeRoles > 0 and table.concat(activeRoles, ", ") or "Any",
@@ -410,98 +491,101 @@ function ns.BuildDungeonTab(leftPage, rightPage)
     postBtn:SetScript("OnClick", function()
         local listing = BuildCurrentListing()
         ns.BroadcastDungeonListing(listing)
-        leftPage:Refresh()
+        onRefreshAll()
     end)
 
     syncBtn:SetScript("OnClick", function()
         if ns.RequestCatchUpSync then ns.RequestCatchUpSync(true) end
-        leftPage:Refresh()
+        onRefreshAll()
     end)
 
     guildBtn:SetScript("OnClick", function()
-        local l = BuildCurrentListing()
-        local text = string.format("%s %s (%s) [%s] - %s", l.listingType, l.dungeon, l.difficulty, l.rolesText, l.note)
-        if not ns.PostToChatChannel(text, "GUILD") then
-            print("|cfff59e0bWanderer's Almanac:|r You are not in a guild. Use + Inscribe & Sync to share silently with your group.")
+        if not IsInGuild() then
+            print("|cfff59e0bWanderer's Almanac:|r Join a guild to post your call in /g.")
+            return
         end
+        local listing = BuildCurrentListing()
+        local text = string.format("%s %s (%s) [%s] - %s",
+            listing.listingType, listing.dungeon, listing.difficulty, listing.rolesText, listing.note)
+        SendChatMessage(text, "GUILD")
+        print("|cfff59e0bWanderer's Almanac:|r Posted dungeon call to Guild chat.")
     end)
 
     local rows = {}
-    function leftPage:UpdateTimers()
+    local elapsedTimer = 0
+    finderRight:SetScript("OnUpdate", function(_, elapsed)
+        elapsedTimer = elapsedTimer + elapsed
+        if elapsedTimer < 30 then return end
+        elapsedTimer = 0
         for _, r in ipairs(rows) do
-            if r:IsShown() and r.timeElapsed then
+            if r:IsShown() and r.listedAt then
                 r.timeElapsed:SetText(ns.FormatTimeElapsed(r.listedAt))
             end
         end
-    end
+    end)
 
-    function leftPage:Refresh()
+    return function()
+        dungeonDrop:SetText(state.dungeon)
         UpdateHCBracket()
-        if readinessCard and readinessCard.RefreshReadiness then readinessCard:RefreshReadiness() end
-        if ns.GetSyncStatusText then subTag:SetText(ns.GetSyncStatusText()) end
+        if readinessCard and readinessCard.Refresh then readinessCard:Refresh() end
         UpdateMyRoleLabel()
         for _, r in ipairs(rows) do r:Hide() end
-        local query = string.lower(strtrim(searchBox:GetText() or ""))
-        local myRole = ns.GetPlayerPrimaryRole and ns.GetPlayerPrimaryRole() or "DPS"
+        local q = string.lower(strtrim(searchBox:GetText() or ""))
+        local myRoleLower = string.lower(ns.GetPlayerPrimaryRole and ns.GetPlayerPrimaryRole() or "DPS")
         local now = time()
         local y = -2
         local shown = 0
-
-        for i, item in ipairs(ns.DungeonListings) do
-            local matchType = (typeFilter == "All") or (item.listingType == typeFilter)
-            local matchRole = (roleFilter == "All") or ns.ListingNeedsRole(item.rolesText, roleFilter)
-            local matchMyRole = (not needsMyRole) or ns.ListingNeedsRole(item.rolesText, myRole)
-            local age = now - (item.listedAt or item.updatedAt or now)
+        for i, item in ipairs(ns.DungeonListings or {}) do
+            local matchType = (typeFilter == "All") or ((item.listingType or "LFM") == typeFilter)
+            local rolesLow = string.lower(item.rolesText or "")
+            local matchRole = (roleFilter == "All") or string.find(rolesLow, string.lower(roleFilter), 1, true)
+            local matchMyRole = (not needsMyRole) or string.find(rolesLow, myRoleLower, 1, true) or string.find(rolesLow, "any", 1, true)
+            local ageSec = now - (item.listedAt or item.updatedAt or now)
             local matchFresh = (freshnessFilter == "All")
-                or (freshnessFilter == "15m" and age <= 900)
-                or (freshnessFilter == "30m" and age <= 1800)
-            local matchQuery = (query == "")
-                or string.find(string.lower(item.dungeon or ""), query, 1, true)
-                or string.find(string.lower(item.author or ""), query, 1, true)
-                or string.find(string.lower(item.note or ""), query, 1, true)
-                or string.find(string.lower(item.rolesText or ""), query, 1, true)
-
+                or (freshnessFilter == "15m" and ageSec <= 900)
+                or (freshnessFilter == "30m" and ageSec <= 1800)
+            local matchQuery = (q == "")
+                or string.find(string.lower(item.dungeon or ""), q, 1, true)
+                or string.find(string.lower(item.author or ""), q, 1, true)
+                or string.find(string.lower(item.note or ""), q, 1, true)
+                or string.find(rolesLow, q, 1, true)
             if matchType and matchRole and matchMyRole and matchFresh and matchQuery then
                 shown = shown + 1
                 local row = rows[shown]
                 if not row then
                     row = CreateFrame("Frame", nil, content)
                     row:SetSize(374, 92)
-                    ns.StyleParchmentCard(row, 0.96)
+                    ns.StyleParchmentCard(row, 0.90)
 
-                    row.med = ns.CreateRaceMedallion(row, 26)
+                    row.med = ns.CreateRaceMedallion(row, 28)
                     row.med:SetPoint("TOPLEFT", row, "TOPLEFT", 6, -6)
 
                     row.header = ns.CreateInkText(row, "GameFontNormalSmall")
-                    row.header:SetPoint("TOPLEFT", row, "TOPLEFT", 38, -6)
-                    row.header:SetSize(256, 13)
+                    row.header:SetPoint("TOPLEFT", row.med, "TOPRIGHT", 6, 0)
+                    row.header:SetWidth(280)
                     row.header:SetJustifyH("LEFT")
 
                     row.timeElapsed = ns.CreateInkText(row, "GameFontDisableSmall")
                     row.timeElapsed:SetTextColor(0.45, 0.34, 0.22)
                     row.timeElapsed:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -6)
-                    row.timeElapsed:SetSize(68, 13)
-                    row.timeElapsed:SetJustifyH("RIGHT")
 
                     row.meta = ns.CreateInkText(row, "GameFontDisableSmall")
-                    row.meta:SetTextColor(0.36, 0.27, 0.17)
+                    row.meta:SetTextColor(0.42, 0.31, 0.21)
                     row.meta:SetPoint("TOPLEFT", row.header, "BOTTOMLEFT", 0, -2)
-                    row.meta:SetSize(328, 12)
+                    row.meta:SetWidth(322)
                     row.meta:SetJustifyH("LEFT")
 
                     row.roles = ns.CreateInkText(row, "GameFontHighlightSmall")
                     row.roles:SetPoint("TOPLEFT", row.meta, "BOTTOMLEFT", 0, -2)
-                    row.roles:SetSize(328, 12)
+                    row.roles:SetWidth(322)
                     row.roles:SetJustifyH("LEFT")
 
-                    -- Sits cleanly above the dedicated bottom button row (y=-49..-64 vs buttons at y=-68..-86)
                     row.sub = ns.CreateInkText(row, "GameFontHighlightSmall")
-                    row.sub:SetPoint("TOPLEFT", row.roles, "BOTTOMLEFT", 0, -2)
-                    row.sub:SetSize(328, 15)
+                    row.sub:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -48)
+                    row.sub:SetWidth(356)
                     row.sub:SetJustifyH("LEFT")
-                    row.sub:SetJustifyV("TOP")
 
-                    row.whisper = ns.CreateBookButton(row, 56, 18, "Whisper", "parchment")
+                    row.whisper = ns.CreateBookButton(row, 58, 18, "Whisper", "parchment")
                     row.whisper:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -122, 6)
 
                     row.reply = ns.CreateBookButton(row, 48, 18, "Ask", "soft")
@@ -600,14 +684,14 @@ function ns.BuildDungeonTab(leftPage, rightPage)
                                     item.dungeon, "Grouped for " .. (item.dungeon or "dungeon"), p and p.race or nil)
                             end
                             if ns.RemoveInterest then ns.RemoveInterest(item, name) end
-                            leftPage:Refresh()
+                            onRefreshAll()
                         end, 220)
                     end)
                     row.remove:SetScript("OnClick", function()
                         ns.ClearInterests(item)
                         table.remove(ns.DungeonListings, i)
                         if ns.BroadcastRemoveDungeon then ns.BroadcastRemoveDungeon(item) end
-                        leftPage:Refresh()
+                        onRefreshAll()
                     end)
                 else
                     row.remove:Hide()
@@ -637,5 +721,429 @@ function ns.BuildDungeonTab(leftPage, rightPage)
         countR:SetText(string.format("%d entries", shown))
         if shown == 0 then emptyTxt:Show() else emptyTxt:Hide() end
         content:SetHeight(math.max(408, math.abs(y) + 10))
+    end
+end
+
+local function BuildGuidePages(guideLeft, guideRight, state, onRefreshAll)
+    local guideDrop = ns.CreateBookDropdown(guideLeft, 402, 24, state.dungeon, BuildDungeonMenuItems, function(val)
+        state.SetDungeon(val)
+    end)
+    guideDrop:SetPoint("TOPLEFT", guideLeft, "TOPLEFT", 0, 0)
+
+    local metaTxt = ns.CreateInkText(guideLeft, "GameFontDisableSmall")
+    metaTxt:SetTextColor(0.38, 0.28, 0.18)
+    metaTxt:SetPoint("TOPLEFT", guideDrop, "BOTTOMLEFT", 2, -5)
+    metaTxt:SetWidth(400)
+    metaTxt:SetJustifyH("LEFT")
+
+    -- Framed Vintage Dungeon Map Panel (No Dots, Click to Enlarge)
+    local mapFrame = CreateFrame("Frame", nil, guideLeft)
+    mapFrame:SetSize(402, 244)
+    mapFrame:SetPoint("TOPLEFT", metaTxt, "BOTTOMLEFT", -2, -6)
+    mapFrame:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 12, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    mapFrame:SetBackdropColor(0.12, 0.08, 0.05, 1)
+    mapFrame:SetBackdropBorderColor(0.42, 0.29, 0.14, 1)
+
+    local mapBtn = CreateFrame("Button", nil, mapFrame)
+    mapBtn:SetPoint("TOPLEFT", mapFrame, "TOPLEFT", 4, -4)
+    mapBtn:SetSize(394, 210)
+
+    local mapTex = mapBtn:CreateTexture(nil, "ARTWORK")
+    mapTex:SetAllPoints(mapBtn)
+
+    mapBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Dungeon Map", 0.96, 0.78, 0.35)
+        GameTooltip:AddLine("Click to enlarge map.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    mapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local mapFooter = CreateFrame("Frame", nil, mapFrame)
+    mapFooter:SetPoint("BOTTOMLEFT", mapFrame, "BOTTOMLEFT", 4, 4)
+    mapFooter:SetSize(394, 26)
+    mapFooter:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        tile = true, tileSize = 8,
+    })
+    mapFooter:SetBackdropColor(0.16, 0.11, 0.06, 0.96)
+
+    local prevFloorBtn = ns.CreateBookButton(mapFooter, 26, 20, "<", "parchment")
+    prevFloorBtn:SetPoint("LEFT", mapFooter, "LEFT", 4, 0)
+
+    local nextFloorBtn = ns.CreateBookButton(mapFooter, 26, 20, ">", "parchment")
+    nextFloorBtn:SetPoint("RIGHT", mapFooter, "RIGHT", -4, 0)
+
+    local mapLabelTxt = mapFooter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    mapLabelTxt:SetPoint("LEFT", mapFooter, "LEFT", 8, 0)
+    mapLabelTxt:SetPoint("RIGHT", mapFooter, "RIGHT", -8, 0)
+    mapLabelTxt:SetTextColor(0.96, 0.83, 0.56)
+
+    local mapHintTxt = mapFooter:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    mapHintTxt:SetPoint("RIGHT", mapFooter, "RIGHT", -8, 0)
+    mapHintTxt:SetTextColor(0.84, 0.76, 0.62)
+
+    -- Hardcore Hazards Card
+    local hazCard = CreateFrame("Frame", nil, guideLeft)
+    hazCard:SetSize(402, 184)
+    hazCard:SetPoint("TOPLEFT", mapFrame, "BOTTOMLEFT", 0, -8)
+    ns.StyleParchmentCard(hazCard, 0.94)
+
+    local hazHdr = ns.CreateInkText(hazCard, "GameFontNormalSmall")
+    hazHdr:SetTextColor(0.45, 0.11, 0.09)
+    hazHdr:SetPoint("TOPLEFT", hazCard, "TOPLEFT", 10, -8)
+    hazHdr:SetText("* HARDCORE HAZARDS")
+
+    local hazScroll, hazContent = ns.CreateScrollList(hazCard, 390, 152)
+    hazScroll:SetPoint("TOPLEFT", hazHdr, "BOTTOMLEFT", -2, -4)
+
+    local hazText = ns.CreateInkText(hazContent, "GameFontHighlightSmall")
+    hazText:SetPoint("TOPLEFT", hazContent, "TOPLEFT", 4, -2)
+    hazText:SetWidth(356)
+    hazText:SetJustifyH("LEFT")
+    hazText:SetNonSpaceWrap(true)
+
+    -- Right Page: Bosses & Notes
+    local headingR = ns.CreateInkHeading(guideRight, "Bosses & Notes")
+    headingR:SetPoint("TOPLEFT", guideRight, "TOPLEFT", 0, 0)
+
+    local zoneStatusTxt = ns.CreateInkText(guideRight, "GameFontDisableSmall")
+    zoneStatusTxt:SetPoint("TOPRIGHT", guideRight, "TOPRIGHT", 0, -4)
+
+    local ruleR = ns.CreateInkRule(guideRight, 404)
+    ruleR:SetPoint("TOPLEFT", headingR, "BOTTOMLEFT", 0, -5)
+
+    local bossScroll, bossContent = ns.CreateScrollList(guideRight, 404, 286)
+    bossScroll:SetPoint("TOPLEFT", ruleR, "BOTTOMLEFT", 0, -6)
+
+    -- Your Dungeon Notes Card
+    local notesCard = CreateFrame("Frame", nil, guideRight)
+    notesCard:SetSize(402, 194)
+    notesCard:SetPoint("TOPLEFT", bossScroll, "BOTTOMLEFT", 0, -8)
+    ns.StyleParchmentCard(notesCard, 0.94)
+
+    local notesHdr = ns.CreateInkText(notesCard, "GameFontNormalSmall")
+    notesHdr:SetTextColor(0.17, 0.11, 0.06)
+    notesHdr:SetPoint("TOPLEFT", notesCard, "TOPLEFT", 10, -8)
+    notesHdr:SetText("YOUR DUNGEON NOTES")
+
+    local postTopNoteBtn = ns.CreateBookButton(notesCard, 76, 18, "Post Tip /p", "parchment")
+    postTopNoteBtn:SetPoint("TOPRIGHT", notesCard, "TOPRIGHT", -8, -5)
+
+    local noteInput = ns.CreateBookInput(notesCard, 324, 22, "Add pull note or safe spot...")
+    noteInput:SetPoint("TOPLEFT", notesHdr, "BOTTOMLEFT", -2, -6)
+
+    local saveNoteBtn = ns.CreateBookButton(notesCard, 56, 22, "+ Save", "forest")
+    saveNoteBtn:SetPoint("LEFT", noteInput, "RIGHT", 4, 0)
+
+    local noteScroll, noteContent = ns.CreateScrollList(notesCard, 390, 126)
+    noteScroll:SetPoint("TOPLEFT", noteInput, "BOTTOMLEFT", 0, -6)
+
+    local emptyNoteTxt = ns.CreateInkText(noteContent, "GameFontDisableSmall")
+    emptyNoteTxt:SetTextColor(0.45, 0.34, 0.22)
+    emptyNoteTxt:SetPoint("TOPLEFT", noteContent, "TOPLEFT", 4, -4)
+    emptyNoteTxt:SetText("No personal notes saved for this dungeon yet.")
+
+    local bossRows = {}
+    local noteRows = {}
+
+    local function RefreshZoomFrame()
+        if not mapZoomFrame or not mapZoomFrame:IsShown() then return end
+        local maps = ns.GetDungeonMaps(state.dungeon)
+        local guide = ns.GetDungeonGuide(state.dungeon)
+        local total = #maps
+        if state.mapFloorIndex > total then state.mapFloorIndex = 1 end
+        if state.mapFloorIndex < 1 then state.mapFloorIndex = total end
+        local layer = maps[state.mapFloorIndex] or maps[1]
+        mapZoomFrame.title:SetText(state.dungeon .. ": " .. (layer.label or ""))
+        mapZoomFrame.sub:SetText((guide.entranceZone or "") .. " · " .. (guide.entranceCoords or ""))
+        mapZoomFrame.tex:SetTexture(layer.texture)
+        if total > 1 then
+            mapZoomFrame.prevBtn:Show()
+            mapZoomFrame.nextBtn:Show()
+            mapZoomFrame.floorTxt:SetText(string.format("%s (%d / %d)", layer.label or "", state.mapFloorIndex, total))
+        else
+            mapZoomFrame.prevBtn:Hide()
+            mapZoomFrame.nextBtn:Hide()
+            mapZoomFrame.floorTxt:SetText(layer.label or "")
+        end
+    end
+
+    local function StepFloor(delta)
+        local maps = ns.GetDungeonMaps(state.dungeon)
+        local total = #maps
+        if total <= 1 then return end
+        state.mapFloorIndex = ((state.mapFloorIndex - 1 + delta) % total) + 1
+        onRefreshAll()
+        RefreshZoomFrame()
+    end
+
+    prevFloorBtn:SetScript("OnClick", function() StepFloor(-1) end)
+    nextFloorBtn:SetScript("OnClick", function() StepFloor(1) end)
+
+    mapBtn:SetScript("OnClick", function()
+        local z = EnsureMapZoomFrame()
+        z.prevBtn:SetScript("OnClick", function() StepFloor(-1) end)
+        z.nextBtn:SetScript("OnClick", function() StepFloor(1) end)
+        z:Show()
+        z:Raise()
+        RefreshZoomFrame()
+    end)
+
+    local function SaveCurrentNote()
+        local txt = strtrim(noteInput:GetText() or "")
+        if txt == "" then return end
+        if ns.AddDungeonNote and ns.AddDungeonNote(state.dungeon, txt) then
+            noteInput:SetText("")
+            onRefreshAll()
+        end
+    end
+    saveNoteBtn:SetScript("OnClick", SaveCurrentNote)
+    noteInput:SetScript("OnEnterPressed", function(self)
+        SaveCurrentNote()
+        self:ClearFocus()
+    end)
+
+    postTopNoteBtn:SetScript("OnClick", function()
+        local notes = ns.GetDungeonNotes and ns.GetDungeonNotes(state.dungeon) or {}
+        if notes[1] and notes[1] ~= "" then
+            SendTipToPartyOrLocal(state.dungeon, notes[1])
+        end
+    end)
+
+    return function()
+        guideDrop:SetText(state.dungeon)
+        local guide = ns.GetDungeonGuide and ns.GetDungeonGuide(state.dungeon) or { entranceZone = "", entranceCoords = "", hazards = {}, bosses = {} }
+        local maps, isUnderConstruction = ns.GetDungeonMaps(state.dungeon)
+        local total = #maps
+        if state.mapFloorIndex > total or state.mapFloorIndex < 1 then
+            state.mapFloorIndex = 1
+        end
+        local activeLayer = maps[state.mapFloorIndex] or maps[1]
+
+        -- Metadata line
+        local hcStr = "--"
+        if ns.DUNGEON_HC_LEVELS and ns.DUNGEON_HC_LEVELS[state.dungeon] then
+            local info = ns.DUNGEON_HC_LEVELS[state.dungeon]
+            hcStr = (info.minSafe == info.maxSafe) and ("Lv " .. info.minSafe) or string.format("Lv %d-%d", info.minSafe, info.maxSafe)
+        end
+        metaTxt:SetText(string.format("%s · %s · HC Safe: %s",
+            guide.entranceZone or "", guide.entranceCoords or "", hcStr))
+
+        -- Map texture + footer
+        mapTex:SetTexture(activeLayer.texture)
+        if total > 1 then
+            prevFloorBtn:Show()
+            nextFloorBtn:Show()
+            mapHintTxt:Hide()
+            mapLabelTxt:SetJustifyH("CENTER")
+            mapLabelTxt:SetText(string.format("%s (%d/%d)", activeLayer.label or "", state.mapFloorIndex, total))
+        else
+            prevFloorBtn:Hide()
+            nextFloorBtn:Hide()
+            mapHintTxt:Show()
+            mapHintTxt:SetText(isUnderConstruction and "More maps coming soon" or "Click map to enlarge")
+            mapLabelTxt:SetJustifyH("LEFT")
+            mapLabelTxt:SetText(activeLayer.label or "")
+        end
+
+        -- Hazards list
+        local hazLines = {}
+        for _, h in ipairs(guide.hazards or {}) do
+            table.insert(hazLines, "|cff741b18*|r " .. h)
+        end
+        local hazBlob = table.concat(hazLines, "\n\n")
+        hazText:SetText(hazBlob)
+        local hazEst = math.max(150, math.ceil(string.len(hazBlob) / 50) * 14 + #hazLines * 14)
+        hazContent:SetHeight(math.max(hazEst, (hazText:GetStringHeight() or 0) + 16))
+
+        -- Right status badge
+        if IsInSelectedDungeon(state.dungeon) then
+            zoneStatusTxt:SetTextColor(0.13, 0.29, 0.15)
+            zoneStatusTxt:SetText("In Instance")
+        else
+            zoneStatusTxt:SetTextColor(0.42, 0.31, 0.21)
+            zoneStatusTxt:SetText("Browse Anytime")
+        end
+
+        -- Boss cards
+        for _, br in ipairs(bossRows) do br:Hide() end
+        local by = -2
+        for idx, boss in ipairs(guide.bosses or {}) do
+            local br = bossRows[idx]
+            if not br then
+                br = CreateFrame("Frame", nil, bossContent)
+                br:SetWidth(374)
+                ns.StyleParchmentCard(br, 0.90)
+
+                br.nameTxt = ns.CreateInkText(br, "GameFontNormalSmall")
+                br.nameTxt:SetPoint("TOPLEFT", br, "TOPLEFT", 8, -7)
+                br.nameTxt:SetWidth(298)
+                br.nameTxt:SetJustifyH("LEFT")
+
+                br.shareBtn = ns.CreateBookButton(br, 54, 18, "Share /p", "soft")
+                br.shareBtn:SetPoint("TOPRIGHT", br, "TOPRIGHT", -6, -5)
+
+                br.tipTxt = ns.CreateInkText(br, "GameFontHighlightSmall")
+                br.tipTxt:SetPoint("TOPLEFT", br.nameTxt, "BOTTOMLEFT", 0, -4)
+                br.tipTxt:SetWidth(356)
+                br.tipTxt:SetJustifyH("LEFT")
+                br.tipTxt:SetNonSpaceWrap(true)
+
+                bossRows[idx] = br
+            end
+            local tipStr = boss.tip or ""
+            br.nameTxt:SetText(string.format("%d. %s", idx, boss.name or "Boss"))
+            br.tipTxt:SetText(tipStr)
+            br:Show()
+            local tipEst = math.max(24, math.ceil(string.len(tipStr) / 52) * 14)
+            local tipH = math.max(tipEst, br.tipTxt:GetStringHeight() or 0)
+            local cardH = math.max(54, math.floor(tipH + 30))
+            br:SetHeight(cardH)
+            br:ClearAllPoints()
+            br:SetPoint("TOPLEFT", bossContent, "TOPLEFT", 0, by)
+            br.shareBtn:SetScript("OnClick", function()
+                SendTipToPartyOrLocal(state.dungeon, (boss.name or "Boss") .. ": " .. tipStr)
+            end)
+            by = by - (cardH + 6)
+        end
+        bossContent:SetHeight(math.max(286, math.abs(by) + 10))
+
+        -- Personal Dungeon Notes
+        for _, nr in ipairs(noteRows) do nr:Hide() end
+        local notes = ns.GetDungeonNotes and ns.GetDungeonNotes(state.dungeon) or {}
+        if #notes > 0 then
+            emptyNoteTxt:Hide()
+            postTopNoteBtn:Show()
+        else
+            emptyNoteTxt:Show()
+            postTopNoteBtn:Hide()
+        end
+        local ny = -2
+        for idx, txt in ipairs(notes) do
+            local nr = noteRows[idx]
+            if not nr then
+                nr = CreateFrame("Frame", nil, noteContent)
+                nr:SetWidth(362)
+                ns.StyleParchmentCard(nr, 0.88)
+
+                nr.txt = ns.CreateInkText(nr, "GameFontHighlightSmall")
+                nr.txt:SetPoint("TOPLEFT", nr, "TOPLEFT", 6, -5)
+                nr.txt:SetWidth(298)
+                nr.txt:SetJustifyH("LEFT")
+                nr.txt:SetNonSpaceWrap(true)
+
+                nr.delBtn = ns.CreateBookButton(nr, 46, 18, "Remove", "soft")
+                nr.delBtn:SetPoint("TOPRIGHT", nr, "TOPRIGHT", -5, -4)
+
+                noteRows[idx] = nr
+            end
+            nr.txt:SetText("|cff214a27*|r " .. txt)
+            nr:Show()
+            local noteEst = math.max(14, math.ceil(string.len(txt) / 44) * 14)
+            local nH = math.max(28, math.floor(math.max(noteEst, nr.txt:GetStringHeight() or 0) + 12))
+            nr:SetHeight(nH)
+            nr:ClearAllPoints()
+            nr:SetPoint("TOPLEFT", noteContent, "TOPLEFT", 0, ny)
+            nr.delBtn:SetScript("OnClick", function()
+                if ns.RemoveDungeonNote then
+                    ns.RemoveDungeonNote(state.dungeon, idx)
+                end
+                onRefreshAll()
+            end)
+            ny = ny - (nH + 4)
+        end
+        noteContent:SetHeight(math.max(124, math.abs(ny) + 8))
+
+        RefreshZoomFrame()
+    end
+end
+
+function ns.BuildDungeonTab(leftPage, rightPage)
+    local headingL = ns.CreateInkHeading(leftPage, "Dungeons")
+    headingL:SetPoint("TOPLEFT", leftPage, "TOPLEFT", 0, 0)
+
+    local guideModeBtn = ns.CreateBookButton(leftPage, 54, 20, "Guide", "parchment")
+    guideModeBtn:SetPoint("TOPRIGHT", leftPage, "TOPRIGHT", 0, -2)
+
+    local finderModeBtn = ns.CreateBookButton(leftPage, 54, 20, "Finder", "forest")
+    finderModeBtn:SetPoint("RIGHT", guideModeBtn, "LEFT", -3, 0)
+
+    local ruleL = ns.CreateInkRule(leftPage, 404)
+    ruleL:SetPoint("TOPLEFT", headingL, "BOTTOMLEFT", 0, -5)
+
+    local finderLeft = CreateFrame("Frame", nil, leftPage)
+    finderLeft:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -7)
+    finderLeft:SetPoint("BOTTOMRIGHT", leftPage, "BOTTOMRIGHT", 0, 0)
+
+    local guideLeft = CreateFrame("Frame", nil, leftPage)
+    guideLeft:SetPoint("TOPLEFT", ruleL, "BOTTOMLEFT", 0, -7)
+    guideLeft:SetPoint("BOTTOMRIGHT", leftPage, "BOTTOMRIGHT", 0, 0)
+    guideLeft:Hide()
+
+    local finderRight = CreateFrame("Frame", nil, rightPage)
+    finderRight:SetAllPoints(rightPage)
+
+    local guideRight = CreateFrame("Frame", nil, rightPage)
+    guideRight:SetAllPoints(rightPage)
+    guideRight:Hide()
+
+    local state = {
+        mode = "finder",
+        dungeon = "The Deadmines",
+        mapFloorIndex = 1,
+    }
+
+    local refreshFinder = nil
+    local refreshGuide = nil
+
+    local function RefreshActive()
+        if state.mode == "guide" then
+            headingL:SetText("Dungeon Guide")
+            ns.SetButtonPalette(finderModeBtn, "parchment")
+            ns.SetButtonPalette(guideModeBtn, "forest")
+            finderLeft:Hide()
+            finderRight:Hide()
+            guideLeft:Show()
+            guideRight:Show()
+            if refreshGuide then refreshGuide() end
+        else
+            headingL:SetText("Dungeons")
+            ns.SetButtonPalette(finderModeBtn, "forest")
+            ns.SetButtonPalette(guideModeBtn, "parchment")
+            guideLeft:Hide()
+            guideRight:Hide()
+            finderLeft:Show()
+            finderRight:Show()
+            if refreshFinder then refreshFinder() end
+        end
+    end
+
+    state.SetDungeon = function(val)
+        if not val or val == "" then return end
+        state.dungeon = val
+        state.mapFloorIndex = 1
+        RefreshActive()
+    end
+
+    finderModeBtn:SetScript("OnClick", function()
+        state.mode = "finder"
+        RefreshActive()
+    end)
+    guideModeBtn:SetScript("OnClick", function()
+        state.mode = "guide"
+        RefreshActive()
+    end)
+
+    refreshFinder = BuildFinderPages(finderLeft, finderRight, state, RefreshActive)
+    refreshGuide = BuildGuidePages(guideLeft, guideRight, state, RefreshActive)
+
+    function leftPage:Refresh()
+        RefreshActive()
     end
 end
