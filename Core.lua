@@ -94,7 +94,7 @@ ns.ClassInkColors = {
 }
 
 function ns.FormatInkClassName(name, englishClass)
-    local hex = PARCHMENT_CLASS_HEX[englishClass or "WARRIOR"] or "ff2b1a0e"
+    local hex = (englishClass and PARCHMENT_CLASS_HEX[englishClass]) or "ff2b1a0e"
     return "|c" .. hex .. (name or "Unknown") .. "|r"
 end
 
@@ -369,7 +369,13 @@ function ns.RememberProfile(name, profile, source)
     if entry then
         if stored.race and entry.race ~= stored.race then entry.race = stored.race; changed = true end
         if stored.class and entry.class ~= stored.class then entry.class = stored.class; changed = true end
-        if stored.level and (entry.level or 0) ~= stored.level then entry.level = stored.level; changed = true end
+        if stored.level and stored.level > 0 then
+            if (entry.level or 0) ~= stored.level or not entry.levelConfirmed then
+                entry.level = stored.level
+                entry.levelConfirmed = true
+                changed = true
+            end
+        end
         if stored.sex and entry.sex ~= stored.sex then entry.sex = stored.sex; changed = true end
         if stored.zone and stored.zone ~= "" and (not entry.lastZone or entry.lastZone == "" or entry.lastZone == "Azeroth") then
             entry.lastZone = stored.zone
@@ -706,6 +712,11 @@ end
 local function EnsureDB()
     WanderersAlmanacDB = WanderersAlmanacDB or {}
     WanderersAlmanacDB.journal = WanderersAlmanacDB.journal or {}
+    for _, entry in pairs(WanderersAlmanacDB.journal) do
+        if type(entry) == "table" and entry.level == 80 and not entry.levelConfirmed and not entry.race and not entry.class then
+            entry.level = 0
+        end
+    end
     WanderersAlmanacDB.peerRatings = WanderersAlmanacDB.peerRatings or {}
     WanderersAlmanacDB.settings = WanderersAlmanacDB.settings or {
         autoLogParty = true,
@@ -717,9 +728,7 @@ local function EnsureDB()
     WanderersAlmanacDB.settings.hardcore = WanderersAlmanacDB.settings.hardcore or {}
     local hc = WanderersAlmanacDB.settings.hardcore
     if hc.shareRatings == nil then hc.shareRatings = true end
-    if hc.eliteScanner == nil then hc.eliteScanner = true end
     if hc.closeCallLog == nil then hc.closeCallLog = true end
-    if hc.alertSound == nil then hc.alertSound = true end
     if hc.tooltipTrust == nil then hc.tooltipTrust = true end
 
     WanderersAlmanacCharDB = WanderersAlmanacCharDB or {}
@@ -1248,12 +1257,15 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
     local useZone = (zone and zone ~= "") and zone or ns.GetSafeZoneText()
 
     if not entry then
+        local parsedLvl = tonumber(level)
+        local hasConfirmedLvl = (parsedLvl ~= nil and parsedLvl > 0)
         entry = {
             name = fullName,
             class = normClass,
             race = normRace,
             sex = sex or 2,
-            level = (tonumber(level) and tonumber(level) > 0) and tonumber(level) or 0,
+            level = hasConfirmedLvl and parsedLvl or 0,
+            levelConfirmed = hasConfirmedLvl,
             lastZone = useZone,
             lastGroupedAt = nowStr,
             timesGrouped = 1,
@@ -1273,7 +1285,10 @@ function ns.RecordPlayerByName(fullName, englishClass, level, zone, customNote, 
         if normClass then entry.class = normClass end
         if normRace then entry.race = normRace end
         if sex and sex > 0 then entry.sex = sex end
-        if tonumber(level) and tonumber(level) > 0 then entry.level = tonumber(level) end
+        if tonumber(level) and tonumber(level) > 0 then
+            entry.level = tonumber(level)
+            entry.levelConfirmed = true
+        end
         entry.lastZone = useZone
         entry.lastGroupedAt = nowStr
         if not entry._lastSessionStamp or (time() - entry._lastSessionStamp) > 1200 then
@@ -1560,40 +1575,6 @@ eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("UNIT_HEALTH")
 
--- Hostile Rare Elite / Skull Patrol Scanner (chat notice + optional RaidWarning sound)
-local eliteWarnCooldown = {}
-local function CheckDangerousUnit(unit)
-    local hc = ns.GetHCSettings and ns.GetHCSettings()
-    if not hc or not hc.eliteScanner then return end
-    if not unit or not UnitExists(unit) or UnitIsPlayer(unit) or UnitIsDead(unit) then return end
-    if not UnitCanAttack("player", unit) then return end
-    local cls = UnitClassification(unit)
-    local lvl = UnitLevel(unit) or 0
-    local myLvl = UnitLevel("player") or 1
-    local reason = nil
-    if cls == "worldboss" then
-        reason = "World Boss"
-    elseif cls == "rareelite" then
-        reason = "Rare Elite"
-    elseif lvl == -1 then
-        reason = "Skull Enemy"
-    elseif cls == "elite" and lvl >= (myLvl + 3) then
-        reason = "High-Level Elite"
-    end
-    if not reason then return end
-    local mobName = UnitName(unit) or "Unknown Threat"
-    local key = string.lower(mobName)
-    local now = GetTime()
-    if eliteWarnCooldown[key] and (now - eliteWarnCooldown[key]) < 60 then return end
-    eliteWarnCooldown[key] = now
-    local lvlText = (lvl == -1) and "??" or tostring(lvl)
-    print(string.format("|cffef4444Wanderer's Almanac [DANGER]:|r %s (%s, Lv %s) nearby in %s!",
-        mobName, reason, lvlText, ns.GetSafeZoneText()))
-    if hc.alertSound and PlaySound then
-        PlaySound("RaidWarning")
-    end
-end
-
 -- Auto Close-Call Best Moment Capture (surviving combat <= 20% HP)
 local inCombat = false
 local combatMinHpPct = 100
@@ -1693,16 +1674,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if UnitExists("target") and UnitIsPlayer("target") and ns.UnitProfile and ns.RememberProfile then
             local profile = ns.UnitProfile("target")
             if profile then ns.RememberProfile(profile.name, profile, "Target") end
-        else
-            CheckDangerousUnit("target")
         end
         if inCombat then SamplePlayerCombatHP() end
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         if UnitExists("mouseover") and UnitIsPlayer("mouseover") and ns.UnitProfile and ns.RememberProfile then
             local profile = ns.UnitProfile("mouseover")
             if profile then ns.RememberProfile(profile.name, profile, "Mouseover") end
-        else
-            CheckDangerousUnit("mouseover")
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         inCombat = true
@@ -1841,8 +1818,8 @@ SlashCmdList["WANDERERSALMANAC"] = function(msg)
             stats.closestCallPct and (stats.closestCallPct .. "%") or "None",
             stats.safeClears or 0,
             stats.selfFound and "Yes" or "No"))
-        print(string.format("  Toggles: Share Ratings=%s, Tooltip Trust=%s, Elite Scanner=%s, Close-Call Log=%s, Alert Sound=%s",
-            tostring(hc.shareRatings), tostring(hc.tooltipTrust ~= false), tostring(hc.eliteScanner), tostring(hc.closeCallLog), tostring(hc.alertSound)))
+        print(string.format("  Toggles: Share Ratings=%s, Tooltip Trust=%s, Close-Call Log=%s",
+            tostring(hc.shareRatings), tostring(hc.tooltipTrust ~= false), tostring(hc.closeCallLog)))
         return
     elseif string.lower(trimmed) == "help" then
         print("|cfff59e0bWanderer's Almanac commands:|r")

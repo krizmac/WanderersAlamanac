@@ -115,9 +115,11 @@ function ns.BuildJournalTab(leftPage, rightPage)
             return
         end
         local z = ns.GetSafeZoneText()
+        -- Leave level at 0 (Lv ?) until we meet this player in-game or confirm via guild/target/Lookup.
         ns.RecordPlayerByName(n, nil, 0, z, "Added to Almanac in " .. z, nil, nil)
-        if ns.ResolvePlayerProfile then
-            ns.ResolvePlayerProfile(n, true)
+        local live = ns.FindLiveProfileByName and ns.FindLiveProfileByName(n) or nil
+        if live and ns.RememberProfile then
+            ns.RememberProfile(n, live, "Live")
         end
         selectedPlayerKey = n
         newNameBox:SetText("")
@@ -144,8 +146,18 @@ function ns.BuildJournalTab(leftPage, rightPage)
     detailMeta:SetSize(166, 12)
     detailMeta:SetJustifyH("LEFT")
 
+    local pendingForgetKey = nil
+
     local forgetBtn = ns.CreateBookButton(rightPage, 46, 20, "Forget", "soft")
     forgetBtn:SetPoint("TOPRIGHT", rightPage, "TOPRIGHT", 0, 0)
+
+    local cancelForgetBtn = ns.CreateBookButton(rightPage, 48, 20, "Cancel", "parchment")
+    cancelForgetBtn:SetPoint("TOPRIGHT", rightPage, "TOPRIGHT", 0, 0)
+    cancelForgetBtn:Hide()
+
+    local confirmForgetBtn = ns.CreateBookButton(rightPage, 96, 20, "Confirm Forget", "crimson")
+    confirmForgetBtn:SetPoint("RIGHT", cancelForgetBtn, "LEFT", -4, 0)
+    confirmForgetBtn:Hide()
 
     local standingDrop = ns.CreateBookDropdown(rightPage, 72, 20, "Ally", { "Ally", "Reliable", "Friend", "Caution" }, function(val)
         local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
@@ -178,6 +190,23 @@ function ns.BuildJournalTab(leftPage, rightPage)
         print("|cfff59e0bWanderer's Almanac:|r Looking up " .. tostring(entry.name) .. " via server /who & guild cache...")
         leftPage:Refresh()
     end)
+
+    local function SyncForgetConfirm()
+        local confirming = (pendingForgetKey ~= nil and selectedPlayerKey ~= nil and pendingForgetKey == selectedPlayerKey)
+        if confirming then
+            forgetBtn:Hide()
+            standingDrop:Hide()
+            lookupBtn:Hide()
+            confirmForgetBtn:Show()
+            cancelForgetBtn:Show()
+        else
+            confirmForgetBtn:Hide()
+            cancelForgetBtn:Hide()
+            forgetBtn:Show()
+            standingDrop:Show()
+            lookupBtn:Show()
+        end
+    end
 
     local addRunBtn = ns.CreateBookButton(rightPage, 54, 18, "+1 Run", "purple")
     addRunBtn:SetPoint("TOPRIGHT", forgetBtn, "BOTTOMRIGHT", 0, -4)
@@ -325,6 +354,10 @@ function ns.BuildJournalTab(leftPage, rightPage)
 
     local function RefreshDetails()
         for _, r in ipairs(noteRows) do r:Hide() end
+        if pendingForgetKey and pendingForgetKey ~= selectedPlayerKey then
+            pendingForgetKey = nil
+        end
+        SyncForgetConfirm()
         local entry = selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey]
         if not entry then
             medallion:SetUnknown()
@@ -452,10 +485,24 @@ function ns.BuildJournalTab(leftPage, rightPage)
 
     forgetBtn:SetScript("OnClick", function()
         if selectedPlayerKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[selectedPlayerKey] then
-            WanderersAlmanacDB.journal[selectedPlayerKey] = nil
-            selectedPlayerKey = nil
-            leftPage:Refresh()
+            pendingForgetKey = selectedPlayerKey
+            SyncForgetConfirm()
         end
+    end)
+
+    cancelForgetBtn:SetScript("OnClick", function()
+        pendingForgetKey = nil
+        SyncForgetConfirm()
+    end)
+
+    confirmForgetBtn:SetScript("OnClick", function()
+        if pendingForgetKey and WanderersAlmanacDB and WanderersAlmanacDB.journal and WanderersAlmanacDB.journal[pendingForgetKey] then
+            WanderersAlmanacDB.journal[pendingForgetKey] = nil
+            selectedPlayerKey = nil
+        end
+        pendingForgetKey = nil
+        SyncForgetConfirm()
+        leftPage:Refresh()
     end)
 
     addNoteBtn:SetScript("OnClick", function()
@@ -581,6 +628,7 @@ function ns.BuildJournalTab(leftPage, rightPage)
                 or string.format("%d notes", #(entry.notes or {}))
             row.right:SetText(topTag .. "\n" .. botTag)
             row:SetScript("OnClick", function()
+                pendingForgetKey = nil
                 selectedPlayerKey = entry.name
                 if (not entry.race or not entry.class or not entry.level or entry.level <= 0) and ns.ResolvePlayerProfile then
                     ns.ResolvePlayerProfile(entry.name, false)

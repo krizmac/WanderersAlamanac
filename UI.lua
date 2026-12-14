@@ -28,6 +28,7 @@ function ns.SetUIScale(value)
         WanderersAlmanacDB.settings.uiScale = scale
     end
     if ns.MainFrame then ns.MainFrame:SetScale(scale) end
+    if ns.SafetyPopover then ns.SafetyPopover:SetScale(scale) end
     return scale
 end
 
@@ -41,6 +42,7 @@ local TAB_DEFS = {
 
 local BUTTON_PALETTES = {
     primary   = { bg = { 0.13, 0.29, 0.15 }, border = { 0.07, 0.16, 0.08 }, text = { 0.99, 0.96, 0.90 } },
+    forest    = { bg = { 0.13, 0.29, 0.15 }, border = { 0.07, 0.16, 0.08 }, text = { 0.99, 0.96, 0.90 } },
     crimson   = { bg = { 0.45, 0.11, 0.09 }, border = { 0.27, 0.05, 0.04 }, text = { 0.99, 0.96, 0.90 } },
     purple    = { bg = { 0.34, 0.21, 0.56 }, border = { 0.18, 0.10, 0.32 }, text = { 0.99, 0.96, 0.90 } },
     parchment = { bg = { 0.91, 0.84, 0.70 }, border = { 0.65, 0.52, 0.35 }, text = { 0.24, 0.15, 0.08 } },
@@ -761,6 +763,7 @@ function ns.BuildMainFrame()
     local closeBtn = CreateFrame("Button", nil, f)
     closeBtn:SetSize(24, 24)
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+    closeBtn:SetFrameLevel(f:GetFrameLevel() + 12)
     closeBtn:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -780,6 +783,7 @@ function ns.BuildMainFrame()
     local safetyBtn = CreateFrame("Button", nil, f)
     safetyBtn:SetSize(56, 22)
     safetyBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+    safetyBtn:SetFrameLevel(f:GetFrameLevel() + 12)
     safetyBtn:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -793,10 +797,14 @@ function ns.BuildMainFrame()
     safetyTxt:SetText("Safety")
     safetyTxt:SetTextColor(0.97, 0.82, 0.45)
 
-    local safetyPop = CreateFrame("Frame", "WanderersAlmanacSafetyPopover", f)
-    safetyPop:SetSize(244, 194)
+    local safetyPop = CreateFrame("Frame", "WanderersAlmanacSafetyPopover", UIParent)
+    safetyPop:SetSize(252, 144)
     safetyPop:SetPoint("TOPRIGHT", safetyBtn, "BOTTOMRIGHT", 0, -4)
-    safetyPop:SetFrameStrata("DIALOG")
+    safetyPop:SetFrameStrata("FULLSCREEN_DIALOG")
+    safetyPop:SetFrameLevel(220)
+    safetyPop:SetScale(ns.GetUIScale())
+    safetyPop:SetClampedToScreen(true)
+    safetyPop:SetToplevel(true)
     safetyPop:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -814,12 +822,19 @@ function ns.BuildMainFrame()
     spTitle:SetPoint("TOPLEFT", safetyPop, "TOPLEFT", 10, -8)
     spTitle:SetText("HARDCORE SAFETY SETTINGS")
 
+    local spCloseBtn = CreateFrame("Button", nil, safetyPop)
+    spCloseBtn:SetSize(18, 18)
+    spCloseBtn:SetPoint("TOPRIGHT", safetyPop, "TOPRIGHT", -6, -5)
+    local spCloseTxt = ns.CreateInkText(spCloseBtn, "GameFontNormalSmall")
+    spCloseTxt:SetPoint("CENTER", spCloseBtn, "CENTER", 0, 0)
+    spCloseTxt:SetTextColor(0.45, 0.11, 0.09)
+    spCloseTxt:SetText("X")
+    spCloseBtn:SetScript("OnClick", function() safetyPop:Hide() end)
+
     local spDefs = {
         { key = "shareRatings", label = "Share Ratings with Guild", scope = "hc" },
         { key = "tooltipTrust", label = "Player Tooltip Trust Line", scope = "hc" },
-        { key = "eliteScanner", label = "Elite / Skull Patrol Scanner", scope = "hc" },
         { key = "closeCallLog", label = "Auto-Log Close Calls (<=20% HP)", scope = "hc" },
-        { key = "alertSound",   label = "Scanner Alert Sound", scope = "hc" },
         { key = "selfFound",    label = "Self-Found Character Mode", scope = "char" },
     }
     local spChecks = {}
@@ -860,14 +875,18 @@ function ns.BuildMainFrame()
             safetyPop:Hide()
         else
             if popupMenu and popupMenu:IsShown() then popupMenu:Hide() end
+            safetyPop:SetScale(ns.GetUIScale())
+            safetyPop:ClearAllPoints()
+            safetyPop:SetPoint("TOPRIGHT", safetyBtn, "BOTTOMRIGHT", 0, -4)
             safetyPop:Show()
+            safetyPop:Raise()
         end
     end)
     safetyBtn:SetScript("OnEnter", function(self)
         self:SetBackdropColor(0.28, 0.14, 0.06, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Hardcore Safety Settings", 0.96, 0.78, 0.35)
-        GameTooltip:AddLine("Toggle Guild rating sync, Player tooltip trust line, Elite patrol scanner, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
+        GameTooltip:AddLine("Toggle Guild rating sync, Player tooltip trust line, Close-Call auto-capture, and Self-Found mode.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     safetyBtn:SetScript("OnLeave", function(self)
