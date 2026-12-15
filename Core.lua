@@ -1,6 +1,6 @@
 -- Wanderer's Almanac Core.lua (World of Warcraft 3.3.5a / Interface 30300)
 local addonName, ns = ...
-ns.Version = "1.7.2"
+ns.Version = "1.7.3"
 ns.DungeonListings = ns.DungeonListings or {}
 ns.WorldListings = ns.WorldListings or {}
 
