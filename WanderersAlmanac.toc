@@ -2,7 +2,7 @@
 ## Title: Wanderer's Almanac
 ## Notes: Hardcore Dungeon Finder & Guide, Open-World Groups, Personal Player Ratings, Pre-Pull Readiness, and Best Moments Journal
 ## Author: Wayfarer
-## Version: 1.7.1
+## Version: 1.7.2
 ## SavedVariables: WanderersAlmanacDB
 ## SavedVariablesPerCharacter: WanderersAlmanacCharDB
 
